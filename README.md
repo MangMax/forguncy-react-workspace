@@ -42,21 +42,24 @@
 
 ## 快速上手（可执行）
 
-在 Agent 中可以从 [`using-forguncy-react`](.agents/skills/using-forguncy-react/SKILL.md) 开始。它会根据当前项目和设计器连接，引导本地开发、构建、计划或同步。
+在 Agent 中可以从 [`using-forguncy-react`](skills/using-forguncy-react/SKILL.md) 开始。它会根据当前项目和设计器连接，引导本地开发、构建、计划或同步。
 
 ### 试用全局 CLI
 
-已安装本仓库开发依赖的维护者可以用 Node.js 24 或更新版本打包试用版：
+使用 Node.js 24 或更新版本，从 npm 全局安装 CLI。在业务项目目录安装配套 Skill：
 
 ```bash
-node scripts/pack-cli.mjs 0.1.0-preview.1
+npm install -g fgc-cell@preview
+fgc-cell install-skill
+fgc-cell --help
 ```
 
-输出为仓库根目录下的 `.fgc/release/forguncy-react-workspace-cli-0.1.0-preview.1.tgz`。可传第二个参数指定输出目录。收到 tarball 后，在独立项目里执行：
+Skill 安装到项目的 `.agents/skills/using-forguncy-react/SKILL.md`。也可以使用 `fgc-cell install-skill --project ./my-project` 指定项目。
+
+维护者可以使用以下命令生成 tarball。输出为 `.fgc/release/fgc-cell-0.1.0-preview.2.tgz`，可传第二个参数指定输出目录。
 
 ```bash
-npm install -g /path/to/forguncy-react-workspace-cli-0.1.0-preview.1.tgz
-fgc-cell --help
+node scripts/pack-cli.mjs 0.1.0-preview.2
 ```
 
 安装试用包时，npm 仍会从 registry 下载依赖。若 npm 提示 `@swc/core` 的安装脚本未获许可，但安装成功，可继续运行下面的两文件示例。

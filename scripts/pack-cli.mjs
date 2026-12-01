@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,8 +98,10 @@ try {
     const prefix = join(stage.name, "src");
     await emitSources(join(stage.root, "src"), join(staging, prefix), prefix);
   }
+  await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
+  await readFile(join(staging, "skills", "using-forguncy-react", "SKILL.md"));
   await writeFile(join(staging, "package.json"), JSON.stringify({
-    name: "@forguncy-react-workspace/cli",
+    name: "fgc-cell",
     version,
     type: "module",
     engines: { node: ">=24" },
