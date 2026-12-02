@@ -23,18 +23,14 @@ description: 活字格 ReactCellType 项目上手入口。用于新建或接入 
 
 ## 2. 识别当前上下文
 
-从业务仓库根目录检查已有工程，再选择构建入口。
-
-1. 有 `.fgc-cell/` 时先读其中的 README、`package.json` 和配置。在含 `forguncy.config.*` 的目录运行下文的标准 CLI 流程。
-2. 若 `.fgc-cell/` 通过 `build.mjs` 等自定义脚本构建，使用项目声明的安装、Mock、构建和设计器同步步骤。按 README 核对编译器版本、目标页面及母版、部署资源；完成后直接做真实页面验证。此分支跳过下文标准 CLI 的 build、plan、sync 步骤。
-3. 有 `.artideck/` 时从该业务仓打开设计稿。组件变更同时更新对应画板与共享源码；按项目约定提交需要由活字格提供的静态资源。画板示例、本地 Mock 和真实运行页分别记录验证结果。
-
-以下状态在确定构建入口后判断。
+先确定用户要操作的工程。检查当前目录和仓库内的 `forguncy.config.{ts,mts,mjs,js}`、项目 README 与 `package.json` 脚本；搜索时包括隐藏目录，跳过依赖和构建产物。`.fgc-cell/` 是一种可选布局。找到多个项目时，用配置中的目标页面和单元格匹配任务；仍无法区分时再询问目标。
 
 | 上下文状态 | 判定与下一步 |
 | --- | --- |
 | **已有项目**（存在 `forguncy.config.{ts,mts,mjs,js}`） | 从该配置所在的项目目录执行所需步骤。 |
-| **无项目**（根目录及其 `.fgc-cell/` 均无已有 Cell 项目） | 在源码仓库从 `examples/consumer-project/` 跑通流程。试用独立 CLI 时，按 [README 的两文件示例](https://github.com/MangMax/forguncy-react-workspace#试用全局-cli) 创建 `forguncy.config.mjs` 和 `App.tsx`，再运行 `fgc-cell build` 和 `fgc-cell plan`。 |
+| **已有自定义项目**（项目文档指定构建脚本） | 按该项目声明的安装、预览、构建及同步流程执行，核对目标页面与母版，再到真实页面验证。 |
+| **只有设计器，尚无本地源码** | 有授权连接时先只读确认工程、页面和目标 Cell，查找对应源码。需要新建 Cell 时走下一行的最小项目流程；已有 Cell 的接管须先核对现有代码与绑定。 |
+| **无项目**（包括空目录） | 在源码仓库从 `examples/consumer-project/` 跑通流程。试用独立 CLI 时，按 [README 的两文件示例](https://github.com/MangMax/forguncy-react-workspace#试用全局-cli) 创建 `forguncy.config.mjs` 和 `App.tsx`，再运行 `fgc-cell build` 和 `fgc-cell plan`。 |
 | **源码仓库** | 按根 README 安装 workspace 依赖，从项目目录使用已有的 `pnpm build` / `plan` / `sync` 脚本。 |
 | **独立项目** | 用 `fgc-cell --help` 确认 CLI。缺少 CLI 时，运行 `npm install -g fgc-cell@preview`。使用仓库工具包或 `vp dev` 时，从源码 workspace 的示例开始。 |
 | **无设计器连接**（无已授权设计器会话或 `--port` 模块） | 仅执行本地开发（若可用）、`build` 与离线 `plan`，到此为止并如实报告未连接设计器；不编造 `--port` 跑 `sync`，不宣称真机兼容。 |

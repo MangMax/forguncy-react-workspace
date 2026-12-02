@@ -46,7 +46,7 @@
 
 ### 在已有活字格工程中开发
 
-先查看工程根目录的 `.fgc-cell/`。若其中已有 `forguncy.config.*`，在配置所在目录运行 CLI；若工程提供专用构建脚本，按 `.fgc-cell/README.md` 安装依赖、构建并同步到指定页面或母版。已有的 `.artideck/` 随业务仓维护组件规范与页面验收画板。具体入口判断见 [上手 Skill](skills/using-forguncy-react/SKILL.md)。
+先按项目 README 或 `package.json` 找到已有 Cell 工程。标准项目在 `forguncy.config.*` 所在目录运行 CLI；用专用脚本构建的项目沿用其脚本。团队也可以把 Cell 源码放在活字格工程的 `.fgc-cell/` 中。只有设计器、尚未安装 CLI 或暂时离线时，见[上手 Skill](skills/using-forguncy-react/SKILL.md)。
 
 ### 试用全局 CLI
 
