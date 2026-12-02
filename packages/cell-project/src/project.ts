@@ -73,6 +73,11 @@ import type { LocalDecisionProjection } from "@forguncy-react-workspace/dev-harn
 export interface ProjectCellLock {
   readonly cellId: string;
   readonly decisions: readonly DependencyDecision[];
+  /**
+   * The bridge `host` rows *this Cell* receives — per Cell, because a decision scoped to one
+   * Cell does not strip the default from another.
+   */
+  readonly hostDefaults: readonly HostDefault[];
   readonly projection: LocalDecisionProjection;
   /**
    * What a *deployment* gate would additionally withhold for this Cell (#8's runtime axis).
@@ -214,8 +219,20 @@ export interface HostDefault {
  * on the row kind rather than on table order is what keeps a reordered table from silently
  * reporting the adapter as the answer.
  */
-export function hostDefaultsOf(project: { readonly lock: FgcLockDocument }): readonly HostDefault[] {
-  const decided = new Set(project.lock.decisions.map(record => record.packageName));
+export function hostDefaultsOf(project: { readonly lock: FgcLockDocument }, cellTarget?: string | null): readonly HostDefault[] {
+  // Two notions of "decided", and the parameter chooses which one applies:
+  //
+  // - Without a Cell target this stays project-wide and backward compatible: a package the lock
+  //   decides *anywhere* is excluded, because a report about the project as a whole cannot claim
+  //   the bridge answers it.
+  // - For one Cell the lookup is the lock's own target-preferring resolution: a decision scoped
+  //   to a *different* Cell says nothing about this one, so this Cell keeps the bridge's `host`
+  //   row. Excluding it on another Cell's behalf was the defect that broke compilation of the
+  //   Cell that never opted out of the default.
+  const projectWide = cellTarget === undefined || cellTarget === null;
+  const decidedAnywhere = new Set(project.lock.decisions.map(record => record.packageName));
+  const isDecided = (packageName: string): boolean =>
+    projectWide ? decidedAnywhere.has(packageName) : findLockDecision(project.lock, { packageName, cellTarget: cellTarget ?? null }) !== null;
   const seen = new Set<string>();
   const defaults: HostDefault[] = [];
 
@@ -224,7 +241,7 @@ export function hostDefaultsOf(project: { readonly lock: FgcLockDocument }): rea
       continue;
     }
     const packageName = packageNameOfModuleId(mapping.specifier);
-    if (decided.has(packageName) || seen.has(packageName)) {
+    if (isDecided(packageName) || seen.has(packageName)) {
       continue;
     }
     seen.add(packageName);
@@ -251,7 +268,10 @@ export async function loadCellProject(options: LoadCellProjectOptions): Promise<
     requireEntryFiles: options.requireEntryFiles ?? true,
   });
 
-  const lock = await readFgcLock(registry.root);
+  // The registry has already resolved `runtime.dependencyLockPath` against the project root,
+  // so a project that moved its lock file is read where it declared it — reading only the
+  // default `fgc.lock.json` would silently compile against an empty lock.
+  const lock = await readFgcLock(registry.root, { lockPath: registry.runtime.dependencyLockPathAbsolute });
   // The lock's own answer to "which packages does this need versions for", rather than a
   // re-derived set (#157): a second spelling of the dedupe-and-sort could differ in order, and the
   // version map it feeds is compared by exact key.
@@ -288,12 +308,16 @@ export async function loadCellProject(options: LoadCellProjectOptions): Promise<
       extensionCatalog,
     });
     const deployment = compilationDependencies(lock, deploymentEnvironment(base, cell.id), { cellTarget: cell.id });
+    // Per Cell, not per project: a decision recorded for `cellA` about a bridge-covered package
+    // (inline, extension) must not remove the `host` default `cellB` never opted out of.
+    const cellHostDefaults = hostDefaultsOf({ lock }, cell.id);
     return {
       cellId: cell.id,
       // The bridge's rows for what nothing decided, then the lock's decisions. Order is what
       // `auditDependencyDecisions` reads for a duplicate; the union above cannot produce one
       // because it skips every package the lock decides.
-      decisions: [...hostDecisionDefaults(hostDefaults), ...projection.decisions],
+      decisions: [...hostDecisionDefaults(cellHostDefaults), ...projection.decisions],
+      hostDefaults: cellHostDefaults,
       projection,
       deploymentWithheld: deployment.withheld,
     } satisfies ProjectCellLock;
