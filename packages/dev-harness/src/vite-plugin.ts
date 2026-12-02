@@ -343,12 +343,12 @@ export function formatFastRefreshWarning(pluginNames: readonly string[]): string
     "",
     "What that means: the Cell renders and HMR still updates it, but editing a component remounts it, so every useState in the edited component resets. Nothing is broken and nothing is misconfigured in the harness — Fast Refresh is a plugin this project has to add itself.",
     "",
-    "To enable it, put the one this package re-exports next to the harness in your vite.config.ts:",
+    "To enable it, use the config helper this package exports, which wires Fast Refresh ahead of the harness for you:",
     "",
-    '  import { devHarness, reactFastRefresh } from "@forguncy-react-workspace/dev-harness";',
-    "  export default defineConfig({ plugins: [reactFastRefresh(), devHarness({ config: forguncyConfig })] });",
+    '  import { defineForguncyViteConfig } from "@forguncy-react-workspace/dev-harness";',
+    "  export default defineForguncyViteConfig({ config: forguncyConfig });",
     "",
-    "The harness cannot add it for you: Vite ignores `plugins` returned from a plugin's `config()` hook, so returning it from there would look wired and do nothing.",
+    "The harness cannot add it for you: Vite ignores `plugins` returned from a plugin's `config()` hook, so returning it from there would look wired and do nothing. `defineForguncyViteConfig` is a plain helper rather than a hook, which is why the plugin it prepends is real.",
   ].join("\n");
 }
 
@@ -463,6 +463,12 @@ function generateEntryModule(cell: RegisteredCell, overlay: Readonly<Record<stri
     `// installed can be inspected without a debug branch in authored source.`,
     `globalThis.__forguncyDevHarness = mounted;`,
     ``,
+    `// HMR teardown: without it every hot reload mounts a second React root into the same`,
+    `// element, and the page accumulates one live tree per edit.`,
+    `if (import.meta.hot) {`,
+    `  import.meta.hot.dispose(() => mounted.root.unmount());`,
+    `}`,
+    ``,
     `export default mounted;`,
   ].join("\n");
 }
@@ -562,6 +568,13 @@ export function devHarness(options: DevHarnessOptions): DevHarnessVitePlugin {
         // The same channel as the version warning, and for the same reason: it is a startup
         // notice about the loop, not output of the Cell.
         process.stderr.write(`${fastRefreshWarning}\n`);
+      }
+
+      // Once per server start, here rather than in `transformIndexHtml`: that hook fires on every
+      // browser reload, and a startup notice repeated per reload is noise.
+      const hostVersionWarning = formatHostVersionWarning();
+      if (hostVersionWarning !== undefined) {
+        process.stderr.write(`${hostVersionWarning}\n`);
       }
 
       // The nested plugin is handed the same config value, so nothing is normalized twice:
@@ -816,13 +829,9 @@ export function devHarness(options: DevHarnessOptions): DevHarnessVitePlugin {
     },
 
     transformIndexHtml() {
-      const warning = formatHostVersionWarning();
-      if (warning !== undefined) {
-        // To stderr rather than into the page: the page is what a developer is looking at when
-        // they are looking at the Cell, and a warning printed there would be read as part of the
-        // Cell's own output. stderr is where Vite's other startup notices go.
-        process.stderr.write(`${warning}\n`);
-      }
+      // The host-version warning is NOT here: this hook runs on every browser reload, and a
+      // startup notice repeated per reload is noise that teaches people to ignore it. It runs
+      // once in `configResolved`, where Vite's other startup notices live.
 
       // The mount node, then the module that fills it — returned as *tags* for Vite to inject
       // rather than spliced into the HTML string, and that is a review finding rather than a

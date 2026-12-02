@@ -199,7 +199,9 @@ async function resolveEntrySpecifiersWithRolldown(
   const virtualModules = new Map<string, string>();
   // The preflight inlines no resource (it generates no code), but it does *classify* them, so a
   // stylesheet that references an oversized image is refused before the build rather than after.
-  const resources = createResourceState(dir, request.assetInlineLimitBytes ?? CELL_ASSET_INLINE_LIMIT_BYTES);
+  // `emitSource: false` keeps the CSS rewrite and base64 encoding from running here — the scan
+  // never loads the module it resolved, so rendering it would be dead work repeated at build.
+  const resources = createResourceState(dir, request.assetInlineLimitBytes ?? CELL_ASSET_INLINE_LIMIT_BYTES, false);
 
   try {
     await scan({
@@ -474,12 +476,12 @@ async function bundleWithRolldown(
   // reports backslash paths while `this.resolve` may hand back either form.
   const moduleIdSet = new Set(moduleIds.flatMap(id => [id, id.replace(/\\/g, "/")]));
   const inlinedSpecifiers = [...fallThroughResolutions.entries()]
-    .filter(([specifier, resolvedId]) => {
-      const normalized = resolvedId.replace(/\\/g, "/");
-      if (!resolvesIntoNodeModules(resolvedId)) {
+    .filter(([specifier, resolvedIds]) => {
+      const inlinedIds = [...resolvedIds].filter(resolvedId => resolvesIntoNodeModules(resolvedId));
+      if (inlinedIds.length === 0) {
         return false;
       }
-      if (moduleIdSet.has(normalized)) {
+      if (inlinedIds.some(resolvedId => moduleIdSet.has(resolvedId.replace(/\\/g, "/")) || moduleIdSet.has(resolvedId))) {
         return true;
       }
       // An installed package's *entry* module can be absent from the chunk even though its code

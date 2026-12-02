@@ -62,7 +62,6 @@ import type {
 import type {
   ForguncyCellMethod,
   ForguncyCurrentUser,
-  ForguncyEventFiring,
   ForguncyUploadFilesInput,
   ForguncyUploadLimit,
   ForguncyUploadResult,
@@ -487,7 +486,7 @@ function buildRuntimeFacadeSurface(): RuntimeFacadeImplementation {
       // is asked, and requiring the reserved keys here would contradict
       // `ServerCommandResult`'s deliberate optionality — which exists because #5
       // recorded the keys, not what a given command puts in them.
-      if (result === null || typeof result !== "object") {
+      if (result === null || (typeof result !== "object" && !Array.isArray(result))) {
         throw refuseAbsence(
           "server-command-result-invalid",
           name,
@@ -607,7 +606,10 @@ function buildRuntimeFacadeSurface(): RuntimeFacadeImplementation {
       void logout(navigateToHomePage);
     },
 
-    uploadFiles: (files, options) => {
+    // `async` on purpose: a boundary refusal must reject the promise the caller is
+    // awaiting, never throw synchronously out of a member typed as returning one — a
+    // synchronous throw escapes every `.catch()` the caller wrote.
+    uploadFiles: async (files, options) => {
       const upload = hostHandleMethod(requireRuntimeFacadeProvider(), "uploadFiles") as (
         files?: unknown,
         options?: unknown,

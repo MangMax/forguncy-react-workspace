@@ -226,7 +226,15 @@ function isViteHonouredResolver(value: unknown): boolean {
     return true;
   }
   if (typeof value === "object" && value !== null) {
-    return typeof (value as { resolveId?: unknown }).resolveId === "function";
+    const resolveId = (value as { resolveId?: unknown }).resolveId;
+    if (typeof resolveId === "function") {
+      return true;
+    }
+    // Rollup's ObjectHook form: `{ resolveId: { handler() { … } } }` — Vite unwraps it through
+    // `getHookFunction`, so it is as honoured as the bare-function spelling.
+    if (typeof resolveId === "object" && resolveId !== null && typeof (resolveId as { handler?: unknown }).handler === "function") {
+      return true;
+    }
   }
   // `null` and `undefined` are the two values Vite's own `resolveCustomResolver` turns into "no
   // resolver", so they are the two this treats as absent.
@@ -596,6 +604,10 @@ function isClaimedBy(pattern: unknown, moduleId: string): boolean {
   if (pattern instanceof RegExp) {
     const { lastIndex } = pattern;
     try {
+      // Reset before the test: on a `/g` or `/y` pattern a *previous* caller's match left
+      // `lastIndex` mid-string, so testing from here without the reset would answer for a
+      // suffix rather than for the module id.
+      pattern.lastIndex = 0;
       return pattern.test(moduleId);
     } finally {
       pattern.lastIndex = lastIndex;

@@ -9,6 +9,7 @@ import type { ForguncyConfig } from "@forguncy-react-workspace/core";
 
 import { readToolchainIdentity } from "@forguncy-react-workspace/dependency-resolver/local";
 
+import { extensionSubstitutionModuleSource } from "./extension-substitutions.ts";
 import { canonicalTempProject, removeTempProject, writePnpmInstallFixture } from "./temp-project.ts";
 import { DEV_SERVER_LOOPBACK_HOST } from "./loopback.ts";
 import { devHarness } from "./vite-plugin.ts";
@@ -554,6 +555,42 @@ describe("a declared substitute is the module the Cell loads", () => {
     // the original package's own source would be present here if the substitution had not happened.
     expect(resolvedBody).not.toContain("QueryObserver");
   }, 120_000);
+
+  it("preserves the substitute's default export so an authored default import binds", async () => {
+    const { root } = await projectWithShim();
+
+    // `export *` never re-exports `default` — so a substitute whose consumer writes
+    // `import QueryClient from "@tanstack/react-query"` bound `undefined` before this contract,
+    // with no refusal anywhere. The generated module is asserted for the namespace re-import
+    // and the explicit default forward, which is what makes the default binding real.
+    const { status, body } = await loadedForSubstitutedImport(root, [
+      {
+        packageName: "@tanstack/react-query",
+        mode: "substitute",
+        kind: "project-shim",
+        resolvesTo: "./shims/query-shim.ts",
+        justification: "fixture: the project supplies the module that should run locally",
+      },
+    ]);
+
+    expect(status).toBe(200);
+    expect(body).toMatch(/import \* as __forguncyExtensionSubstitute from /);
+    expect(body).toMatch(/export default __forguncyExtensionSubstitute\.default/);
+  }, 120_000);
+
+  it("never lets the module id break out of the generated banner comment", () => {
+    // The id is written inside a `//` comment, so a newline in it would become executable
+    // generated source. JSON escaping is what keeps the comment a comment.
+    const source = extensionSubstitutionModuleSource({
+      moduleId: "evil\nthrow 1;\n//",
+      packageName: "evil",
+      target: { kind: "package", directory: "/tmp/evil" },
+    });
+    for (const line of source.split("\n").filter(text => text.startsWith("//"))) {
+      expect(line).not.toContain("\nthrow");
+    }
+    expect(source).not.toMatch(/^throw 1;$/m);
+  });
 
   it("loads a named substitute package when the declaration names one", async () => {
     const { root, substitutePackageMarker } = await projectWithShim();

@@ -372,7 +372,11 @@ describe("a build compiles each Cell under its own dependency projection", () =>
     // a fixed "< 5 000" no longer separates the strategies — what separates them is the
     // ~52 000 characters of implementation alpha carries and beta does not.
     expect(beta.code.length).toBeLessThan(alpha.code.length / 2);
-    expect(beta.code.length).toBeLessThan(10_000);
+    // Injection plus a minimal entry, measured at ~10.4 KB after the auto-height correctness
+    // fixes (leaf-node skip, classList guards, escaped container pattern) grew the injection
+    // past 10 000 — the bound exists to catch a *strategy* leak, so it moves with the measured
+    // injection rather than pinning it.
+    expect(beta.code.length).toBeLessThan(11_000);
     expect(beta.frontendLibraries.map(library => library.libraryId)).toEqual(["tanstack-query"]);
     expect(beta.code).toContain("TanStackQuery");
   });

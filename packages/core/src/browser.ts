@@ -352,6 +352,7 @@ export {
 export {
   CELL_ASSET_INLINE_LIMIT_BYTES,
   cellResourceQueryRefusal,
+  cellStaticAssetMediaType,
   cellUnsupportedAssetRefusal,
   classifyCellResource,
   effectiveCellResourceQuery,
