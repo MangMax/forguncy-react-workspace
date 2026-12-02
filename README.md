@@ -42,11 +42,11 @@
 
 ## 快速上手（可执行）
 
-在 Agent 中可以从 [`using-forguncy-react`](skills/using-forguncy-react/SKILL.md) 开始。它会根据当前项目和设计器连接，引导本地开发、构建、计划或同步。
+在 Agent 中从 [`using-forguncy-react`](skills/using-forguncy-react/SKILL.md) 开始，按项目起点、设计器连接与专项任务路由。
 
 ### 在已有活字格工程中开发
 
-先查看工程根目录的 `.fgc-cell/`。若其中已有 `forguncy.config.*`，在配置所在目录运行 CLI；若工程提供专用构建脚本，按 `.fgc-cell/README.md` 安装依赖、构建并同步到指定页面或母版。已有的 `.artideck/` 随业务仓维护组件规范与页面验收画板。具体入口判断见 [上手 Skill](skills/using-forguncy-react/SKILL.md)。
+先查找 `forguncy.config.*`（含 `.fgc-cell/` 等可选隐藏目录）、项目 README 与 `package.json`：标准项目在配置目录运行 CLI（无设计器时可离线 `build` / `plan`），自定义脚本项目沿用其声明流程；同步后均须在真实页面验证。只有设计器或尚无本地项目时，按上方 Skill 分流。
 
 ### 试用全局 CLI
 
