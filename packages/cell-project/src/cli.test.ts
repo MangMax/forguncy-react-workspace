@@ -1,0 +1,190 @@
+/**
+ * The CLI's argument grammar, validated as a user would exercise it.
+ *
+ * ## What each case pins
+ *
+ * - **`=` inside a value survives.** `--project=a=b` names the directory `a=b`; splitting on every
+ *   `=` used to truncate the value to `a` and then compile the wrong project or none.
+ * - **Empty inline values are refused.** `--project=` is not a valid spelling of the default —
+ *   it is a mistake, and a silent fall-through to the cwd was how it used to compile the caller's
+ *   wrong directory.
+ * - **Boolean flags accept only `true`/`false`.** `--restore=0` evaluating to `true` (anything
+ *   except the literal string `"false"` was truthy) meant a caller explicitly trying to switch a
+ *   destructive overwrite *off* was granted it.
+ * - **Each verb refuses the other verbs' options.** `--out` on `sync` used to exit 0 while writing
+ *   nothing where the caller asked.
+ * - **`--restore`/`--restore-all` reach `plan`'s policy.** They are accepted there and still
+ *   conflict-checked against `--overwrite`.
+ * - **Validation precedes compilation.** A bad flag fails before the project is compiled, so the
+ *   error arrives in milliseconds rather than after a bundler run.
+ * - **`--help` and `-h` work after the subcommand**, printing usage without touching the project.
+ * - **Importing `cli.ts` does not throw** when `process.argv[1]` is not a resolvable file — the
+ *   entry-point guard's `realpath` used to crash the import itself.
+ *
+ * Evidence label: the shipped command run as a child process, plus one in-process import.
+ * `local` evidence only.
+ */
+
+import { execFile } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+import { afterAll, describe, expect, it } from "vitest";
+
+const run = promisify(execFile);
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPOSITORY_ROOT = join(HERE, "..", "..", "..");
+const EXAMPLE_ROOT = join(REPOSITORY_ROOT, "examples", "consumer-project");
+const CLI = join(HERE, "cli.ts");
+
+/** A compile-sized budget for the cases that legitimately reach the project. */
+const CASE_TIMEOUT_MS = 120_000;
+
+const scratchRoots: string[] = [];
+
+afterAll(() => {
+  for (const root of scratchRoots) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** A project with one dependency-free Cell, under the example's tree so resolution works. */
+function projectRoot(name: string): string {
+  mkdirSync(join(EXAMPLE_ROOT, ".fgc"), { recursive: true });
+  const root = mkdtempSync(join(EXAMPLE_ROOT, ".fgc", `${name}-`));
+  scratchRoots.push(root);
+
+  mkdirSync(join(root, "cells", "plain", "src"), { recursive: true });
+  writeFileSync(join(root, "cells", "plain", "src", "App.ts"), "export function App() {\n  return null;\n}\n", "utf8");
+  writeFileSync(
+    join(root, "forguncy.config.ts"),
+    [
+      "export default {",
+      '  runtime: { forguncyVersion: "12.0.102", projectAlias: "cli-grammar" },',
+      "  cells: {",
+      '    plain: { entry: "./cells/plain/src/App.ts", target: { pageName: "Page", cell: "A1" } },',
+      "  },",
+      "};",
+      "",
+    ].join("\n"),
+    "utf8",
+  );
+  return root;
+}
+
+/** The shipped CLI, as a person would run it. */
+async function cli(args: readonly string[], cwd: string): Promise<{ code: number; stdout: string; stderr: string }> {
+  try {
+    const { stdout, stderr } = await run(process.execPath, [CLI, ...args], { cwd, maxBuffer: 32 * 1024 * 1024 });
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    const failure = error as { code?: number; stdout?: string; stderr?: string };
+    return { code: failure.code ?? -1, stdout: failure.stdout ?? "", stderr: failure.stderr ?? "" };
+  }
+}
+
+describe("the CLI's argument grammar", () => {
+  it("preserves `=` inside a value", async () => {
+    const plain = projectRoot("equals-value");
+    // `a=b` is a legal directory name; only the first `=` may be eaten as the inline separator.
+    const tricky = join(plain, "a=b");
+    mkdirSync(tricky, { recursive: true });
+    // The value must reach the loader verbatim, so the *nested* directory is the project.
+    writeFileSync(
+      join(tricky, "forguncy.config.ts"),
+      [
+        "export default {",
+        '  runtime: { forguncyVersion: "12.0.102", projectAlias: "equals" },',
+        "  cells: {",
+        '    plain: { entry: "./cells/plain/src/App.ts", target: { pageName: "Page", cell: "A1" } },',
+        "  },",
+        "};",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    mkdirSync(join(tricky, "cells", "plain", "src"), { recursive: true });
+    writeFileSync(join(tricky, "cells", "plain", "src", "App.ts"), "export function App() {\n  return null;\n}\n", "utf8");
+
+    const result = await cli(["plan", `--project=${tricky}`], plain);
+
+    // A truncated value (`a`) is not a project root, so a correct parse is the difference between
+    // a plan and a config-not-found error.
+    expect(result.stderr).not.toContain("config-file-not-found");
+    expect(result.stdout).toContain("plain");
+  }, CASE_TIMEOUT_MS);
+
+  it("refuses an empty inline value", async () => {
+    const root = projectRoot("empty-inline");
+    const result = await cli(["build", "--project="], root);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("--project needs a non-empty value");
+  }, CASE_TIMEOUT_MS);
+
+  it("refuses a boolean flag spelled with anything but true/false", async () => {
+    const root = projectRoot("boolean-strict");
+    for (const spelling of ["--restore=0", "--restore-all=no", "--json=yes"]) {
+      const result = await cli(["sync", "--project", root, "--port", "./none.mjs", spelling], root);
+      expect(result.code, spelling).toBe(1);
+      expect(result.stderr, spelling).toContain('accepts only "true" or "false"');
+    }
+  }, CASE_TIMEOUT_MS);
+
+  it("refuses another verb's options rather than ignoring them", async () => {
+    const root = projectRoot("cross-command");
+    const result = await cli(["build", "--port", "./port.mjs", "--project", root], root);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('"build" does not accept --port');
+  }, CASE_TIMEOUT_MS);
+
+  it("threads --restore/--restore-all into plan's overwrite policy, conflict-checked", async () => {
+    const root = projectRoot("plan-restore");
+    // The conflict with --overwrite is the cheapest observable proof that plan reads the restore
+    // flags through the sync policy: before the fix plan never looked at them at all.
+    const conflict = await cli(["plan", "--project", root, "--restore", "--overwrite", "force"], root);
+    expect(conflict.code).toBe(1);
+    expect(conflict.stderr).toContain("--restore/--restore-all cannot be combined with --overwrite");
+
+    // And without a conflict they are accepted: the run proceeds to an actual plan.
+    const accepted = await cli(["plan", "--project", root, "--restore"], root);
+    expect(accepted.stderr).not.toContain("does not accept --restore");
+    expect(accepted.stdout).toContain("plain");
+  }, CASE_TIMEOUT_MS);
+
+  it("validates flags before compiling", async () => {
+    const root = projectRoot("validation-order");
+    const started = Date.now();
+    // --overwrite accepts only two values; catching it after a compile would cost the bundler run.
+    const result = await cli(["plan", "--project", root, "--overwrite", "bogus"], root);
+    const elapsed = Date.now() - started;
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('--overwrite accepts "preserve-designer-edits" or "force"');
+    // A real compile of even one trivial Cell takes seconds; the refusal is immediate.
+    expect(elapsed).toBeLessThan(20_000);
+  }, CASE_TIMEOUT_MS);
+
+  it("prints usage for --help and -h after the subcommand, without compiling", async () => {
+    const root = projectRoot("subcommand-help");
+    for (const spelling of ["--help", "-h"]) {
+      const result = await cli(["build", spelling], root);
+      expect(result.code, spelling).toBe(0);
+      expect(result.stdout, spelling).toContain("fgc-cell build");
+      // A compile would print the project path or artifact lines; usage is all there is.
+      expect(result.stdout, spelling).not.toContain("fingerprint");
+    }
+  }, CASE_TIMEOUT_MS);
+
+  it("can be imported in-process without throwing when argv[1] is not a file", async () => {
+    // The entry-point guard resolves `process.argv[1]` through `realpathSync`; under a test
+    // runner that value need not be a resolvable file at all, and the import must be a no-op
+    // rather than an ENOENT crash.
+    const module = await import("./cli.ts");
+    expect(typeof module.main).toBe("function");
+  });
+});

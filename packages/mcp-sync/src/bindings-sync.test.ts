@@ -246,7 +246,8 @@ describe("bindingWriteInstructions", () => {
     const readBack = { eventHandlers: [{ eventName: "onClick", eventHandler: body }] };
     const instructions = bindingWriteInstructions(declared(), readBack, "P", { clearEventBodies: false });
     const eventHandlers = instructions.find(instruction => instruction.field === "eventHandlers");
-    expect((eventHandlers?.value as readonly Record<string, unknown>[])[0]?.eventHandler).toEqual(body);
+    const written = eventHandlers?.value as readonly Record<string, unknown>[];
+    expect(written[0]?.eventHandler).toEqual(body);
   });
 
   it("clears the bodies when clearEventBodies is set (--restore-all)", () => {

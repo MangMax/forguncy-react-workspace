@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -650,5 +650,42 @@ describe("local compilation projection", () => {
       expect(Object.keys(decision)).not.toContain("evidence");
       expect(Object.keys(decision)).not.toContain("target");
     }
+  });
+});
+
+describe("readFgcLock with an explicit lock path", () => {
+  it("reads the file the path names instead of the project root's default", async () => {
+    // A project that declares `runtime.dependencyLockPath` has its lock somewhere other than
+    // `<root>/fgc.lock.json`; the registry resolves that declaration to an absolute path, and the
+    // reader must read exactly it. Falling back to the default would compile against an empty
+    // lock — silently, because a missing file is an empty lock by contract.
+    const root = await emptyProject();
+    const custom = join(root, "locks", "custom.lock.json");
+    await mkdir(join(root, "locks"), { recursive: true });
+    const fixture = await readFixture();
+    await genuineWriteFile(custom, serializeFgcLock(fixture), "utf8");
+
+    const read = await readFgcLock(root, { lockPath: custom });
+
+    expect(read.decisions.length).toBe(fixture.decisions.length);
+    expect(read.decisions.length).toBeGreaterThan(0);
+  });
+
+  it("still reads the default path when no override is given", async () => {
+    const root = await emptyProject();
+    const fixture = await readFixture();
+    await genuineWriteFile(fgcLockPath(root), serializeFgcLock(fixture), "utf8");
+
+    const read = await readFgcLock(root);
+
+    expect(read.decisions.length).toBe(fixture.decisions.length);
+  });
+
+  it("reports a missing explicit lock path as an empty lock, same contract as the default", async () => {
+    const root = await emptyProject();
+
+    const read = await readFgcLock(root, { lockPath: join(root, "locks", "absent.lock.json") });
+
+    expect(read.decisions).toEqual([]);
   });
 });

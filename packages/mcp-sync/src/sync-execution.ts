@@ -299,13 +299,47 @@ export async function executeCellSync(options: ExecuteCellSyncOptions): Promise<
     projectSave: "not-required",
   };
 
+  // Step 0: the capabilities the flow needs, checked *before the first designer call*. An empty
+  // result is the precondition for running at all — #20's own handover comment says exactly this,
+  // check it before executing — and checking it here rather than after the reads is what keeps an
+  // unexecutable flow from performing a read it can never act on. With the shipped registry every
+  // required capability is established, so this is written as a refusal rather than an assumption:
+  // a future operation that loses its evidence stops the run here instead of sending a write whose
+  // validation cannot complete.
+  performed.set("resolve-cell-target", "ran");
+  const unestablished = unestablishedSyncCapabilities();
+  if (unestablished.length > 0) {
+    // The failure is reported with the plan's own diagnostics, and the plan needs a listing and a
+    // state it does not have — neither was read. Rather than fabricating either, the run reports
+    // the capability refusal through the minimal shape `planCellSync` can compute from nothing:
+    // an unread target and no listing, which is exactly what is true here.
+    const plan = planCellSync({
+      ...options,
+      deployed: { kind: "unread", reason: "no-established-read-capability" },
+      listings: [],
+    });
+    for (const step of plan.steps) performed.set(step.stepId, "blocked");
+    return {
+      status: "failed",
+      target,
+      plan,
+      steps: runSteps(performed, details),
+      diagnostics: plan.diagnostics.filter(diagnostic => diagnostic.code === "sync-capability-unestablished"),
+      mutated: false,
+      mutation: mutationNotWritten("No designer call was made, because the flow cannot be executed end to end."),
+      projectSave: "not-required",
+    };
+  }
+
   // Step 1a: the project's installed extensions, read now. Unconditional: the plan is what
   // decides whether an artifact's references matter, and it can only decide that against a
-  // real listing.
-  performed.set("resolve-cell-target", "ran");
+  // real listing. The step is recorded immediately after the call resolves rather than later
+  // beside the plan: a `readCellSource` failure after this point still means the verification
+  // *ran*, and reporting it as not-run would misdescribe what the designer was asked.
   const listings = await guardedCall(progress, target, "verify-extension-metadata", "listFrontendLibraries", () =>
     port.listFrontendLibraries({}),
   );
+  performed.set("verify-extension-metadata", "ran");
 
   // Step 1b: the target's live state, read now, through the one three-way translation the
   // product requires. Reading through the port rather than accepting a caller's value is
@@ -325,32 +359,8 @@ export async function executeCellSync(options: ExecuteCellSyncOptions): Promise<
   // Step 2: the plan, from exactly what was just read.
   const plan = planCellSync({ ...options, deployed, listings });
 
-  // The capabilities the flow needs. Read before executing rather than reported after
-  // a failure: an empty result is the precondition for running at all, and #20's own
-  // handover comment says exactly this — check it before executing, not after.
-  const unestablished = unestablishedSyncCapabilities();
-  if (unestablished.length > 0) {
-    // Unreachable with the shipped registry (every required capability is
-    // established as of #20), and written as a refusal rather than an assumption so a
-    // future operation that loses its evidence stops the run here instead of sending a
-    // write whose validation cannot complete.
-    for (const step of plan.steps) performed.set(step.stepId, "blocked");
-    return {
-      status: "failed",
-      target,
-      plan,
-      steps: runSteps(performed, details),
-      diagnostics: plan.diagnostics.filter(diagnostic => diagnostic.code === "sync-capability-unestablished"),
-      mutated: false,
-      mutation: mutationNotWritten("No designer call was made, because the flow cannot be executed end to end."),
-      projectSave: "not-required",
-    };
-  }
-
-  // Both pre-mutation checks ran, in the two lines above the plan. The plan models the
-  // "no listing supplied" state for dry runs; this entry point cannot reach it, which is
-  // why the statuses are unconditional here.
-  performed.set("verify-extension-metadata", "ran");
+  // Both pre-mutation checks ran. The plan models the "no listing supplied" state for dry runs;
+  // this entry point cannot reach it, which is why the statuses are unconditional here.
   performed.set("read-target-state", "ran");
 
   const dispatch = planSetCellsDispatch(plan);

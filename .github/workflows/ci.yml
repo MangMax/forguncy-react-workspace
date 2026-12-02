@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# One run per ref at a time: pushing again to a PR cancels the stale run rather than queueing
+# behind it, while pushes to `main` always finish (a cancelled main run would leave the branch
+# without a green check for the commit that landed).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # The required status check on `main` is the context `check` (integration 15368), pinned by
   # `.github/rulesets/main-pr-ci-protection.json`. Required checks match by name, so this job
@@ -16,6 +23,10 @@ jobs:
   # can never report. New platforms are added as separate jobs below, never folded in here.
   check:
     runs-on: ubuntu-latest
+    # A hung step must not hold a runner for GitHub's six-hour default; thirty minutes is several
+    # times what a healthy run takes, and a job that exceeds it is a failure to investigate rather
+    # than a queue to wait behind.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: voidzero-dev/setup-vp@v1.17.0
@@ -32,8 +43,10 @@ jobs:
             - args: ['--frozen-lockfile']
       - run: vp toolchain
       - run: vp check
-      - run: vp test --run
+      # Typecheck before the test suite: a type error is both the more common failure and the
+      # faster one to compute, so it fails the run before the suite's several minutes are spent.
       - run: vp run typecheck
+      - run: vp test --run
 
   # Issue #101: the same gates on Windows, which is where this repository is developed and where
   # its path, line-ending and process behaviour differs from the runner everything else uses.
@@ -51,6 +64,7 @@ jobs:
   # agree on Windows.
   check-windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
       - uses: voidzero-dev/setup-vp@v1.17.0
@@ -61,5 +75,5 @@ jobs:
             - args: ['--frozen-lockfile']
       - run: vp toolchain
       - run: vp check
-      - run: vp test --run
       - run: vp run typecheck
+      - run: vp test --run

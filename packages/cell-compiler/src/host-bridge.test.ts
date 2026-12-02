@@ -231,6 +231,22 @@ describe("the react-dom/client view", () => {
     expect(error.globalName).toBe("ReactDOM");
   });
 
+  // `String(client)`, `JSON.stringify(client)` and `console.log(client)` all reach
+  // for `toString`/`toJSON` before any real member; tripping the refusal there would
+  // make every debugging habit a runtime failure.
+  it("answers toString and toJSON without throwing host-member-not-verified", () => {
+    const exported = view();
+    expect(exported.toJSON).toBeUndefined();
+    expect(typeof exported.toString).toBe("function");
+    // eslint-disable-next-line typescript/no-base-to-string -- the default stringification is exactly what this assertion measures.
+    expect(() => String(exported)).not.toThrow();
+    // eslint-disable-next-line typescript/no-base-to-string -- the default stringification is exactly what this assertion measures.
+    expect(String(exported)).toBe("[object Object]");
+    expect(() => JSON.stringify(exported)).not.toThrow();
+    const serialized = JSON.parse(JSON.stringify(exported)) as Record<string, unknown>;
+    expect(serialized.version).toBe(ReactDOM.version);
+  });
+
   it("is a view rather than the host object, and says so in the source", () => {
     const text = source();
     expect(text).toContain("Proxy");

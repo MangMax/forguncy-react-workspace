@@ -144,7 +144,8 @@ try {
   evidence.genUrl = gen.url;
 
   const lifAUrl = `${gen.url}/${encodeURIComponent(LIF_A)}`;
-  const lifBUrl = `${gen.url}/${encodeURIComponent(LIF_B)}`;
+  // lifB is never navigated to directly: lifA's pageLoad command navigates there, which is the
+  // behaviour under test, so only lifA's URL is needed.
   const tab = await newTab(lifAUrl);
   const cdp = await connectCdp(tab);
   await new Promise(r => setTimeout(r, 4000));

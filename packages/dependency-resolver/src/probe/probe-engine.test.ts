@@ -535,14 +535,19 @@ describe("runDependencyProbe: a native finding names the contributing version", 
     // `native-shared@1.0.0` (clean) and `native-shared@2.0.0` (`process.dlopen`) the first match
     // won and the evidence named **1.0.0** — the version that contributed nothing, in a report
     // whose whole purpose is checkable evidence.
-    const { report, assessment } = await probe("multi-version-native-attribution", "native-host");
+    // The fixture is `nvat` (native version attribution) with packages `nh`/`nba`/`nbb`/`nsh` —
+    // abbreviated because the fully spelled names put the nested tree past Windows' `MAX_PATH`
+    // inside a worktree (`git grep` measured "Filename too long" at checkout depth 85). The
+    // nesting is the semantics: two versions of `nsh` installed below the two branches, so the
+    // assertions below read exactly the versions the spelled-out names did.
+    const { report, assessment } = await probe("nvat", "nh");
 
     const finding = report.rejectionFindings.find(
       entry => entry.signal === "node-filesystem-process-or-native-addon",
     );
     expect(finding).toBeDefined();
-    expect(finding?.evidence).toContain("package:native-shared@2.0.0");
-    expect(finding?.evidence).not.toContain("package:native-shared@1.0.0");
+    expect(finding?.evidence).toContain("package:nsh@2.0.0");
+    expect(finding?.evidence).not.toContain("package:nsh@1.0.0");
     expect(assessment.status).toBe("supports-rejection-only");
   });
 });

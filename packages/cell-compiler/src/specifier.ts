@@ -79,7 +79,17 @@ export { packageNameOfSpecifier };
  * carry the id the bundler actually resolves rather than the alias.
  */
 export function isSourceSpecifier(specifier: string): boolean {
-  return specifier.startsWith(".") || specifier.startsWith("/");
+  // `.` and `/` cover POSIX relative and absolute paths. The two Windows shapes need their own
+  // branches: a drive-absolute path (`C:\x` or `C:/x`) starts with neither, and a UNC or
+  // backslash-rooted path (`\\\server\share`, `\x`) starts with `\` rather than `/`. Misreading
+  // either as a package id would let a decision record claim a file path — the same drift this
+  // function exists to prevent on the POSIX shapes.
+  return (
+    specifier.startsWith(".") ||
+    specifier.startsWith("/") ||
+    specifier.startsWith("\\") ||
+    /^[A-Za-z]:[\\/]/.test(specifier)
+  );
 }
 
 /**

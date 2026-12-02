@@ -420,7 +420,7 @@ export function planCellSync(options: PlanCellSyncOptions): CellSyncPlan {
         {
           cell: options.target.cell,
           cellType: "ReactCellTypeCellType",
-          cellTypeProps: { code: stampSyncMarker(artifact, options.bindings), frontendLibraries: libraries },
+          cellTypeProps: { code: stampSyncMarker(artifact, options.bindings, options.target.pageName), frontendLibraries: libraries },
           ...(options.bindings === undefined ? {} : { bindings: options.bindings }),
           ...(clearEventBodies ? { clearEventBodies: true } : {}),
         },

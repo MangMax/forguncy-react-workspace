@@ -692,6 +692,11 @@ function validateEventHandlers(
   return entries;
 }
 
+/** The nested key sets of the measured `dataSourceShape`, stated beside their citation. */
+const DATA_SOURCE_KEYS = ["tableName", "bindingInfos", "formulaNullQueryPolicy"];
+const BINDING_INFO_ENTRY_KEYS = ["bindingInfo", "columnName"];
+const BINDING_INFO_KEYS = ["tableName", "columnName"];
+
 function validateDataSources(
   raw: unknown,
   path: string,
@@ -725,6 +730,19 @@ function validateDataSources(
       continue;
     }
     const ds = dataSource as Record<string, unknown>;
+    // Nested key sets are read off the measured `dataSourceShape` — the schema records them in
+    // prose rather than as structured arrays, so they are stated here next to the citation.
+    for (const key of Object.keys(ds)) {
+      if (!DATA_SOURCE_KEYS.includes(key)) {
+        out.push(
+          diag(
+            "unknown-binding-key",
+            `${elementPath}.dataSource.${key}`,
+            `Unknown key "${key}" on \`dataSource\`. The measured schema round-trips exactly ${DATA_SOURCE_KEYS.join("/")} (${CELL_TYPE_PROPS_WRITE_SCHEMA.dataSources.dataSourceShape}); anything else is dead weight the platform discards.`,
+          ),
+        );
+      }
+    }
     let dsValid = true;
     if (!isNonEmptyString(ds.tableName)) {
       out.push(diag("invalid-binding-value", `${elementPath}.dataSource.tableName`, `\`tableName\` must be a non-empty string naming the table the binding reads.`));
@@ -755,6 +773,17 @@ function validateDataSources(
         continue;
       }
       const infoRecord = info as Record<string, unknown>;
+      for (const key of Object.keys(infoRecord)) {
+        if (!BINDING_INFO_ENTRY_KEYS.includes(key)) {
+          out.push(
+            diag(
+              "unknown-binding-key",
+              `${infoPath}.${key}`,
+              `Unknown key "${key}" on a binding info entry. The measured schema round-trips exactly ${BINDING_INFO_ENTRY_KEYS.join("/")} (${CELL_TYPE_PROPS_WRITE_SCHEMA.dataSources.dataSourceShape}); anything else is dead weight the platform discards.`,
+            ),
+          );
+        }
+      }
       const bindingInfo = infoRecord.bindingInfo;
       if (typeof bindingInfo !== "object" || bindingInfo === null || Array.isArray(bindingInfo)) {
         out.push(diag("invalid-binding-value", `${infoPath}.bindingInfo`, `\`bindingInfo\` must be a \`{ tableName, columnName }\` object.`));
@@ -762,6 +791,17 @@ function validateDataSources(
         continue;
       }
       const bi = bindingInfo as Record<string, unknown>;
+      for (const key of Object.keys(bi)) {
+        if (!BINDING_INFO_KEYS.includes(key)) {
+          out.push(
+            diag(
+              "unknown-binding-key",
+              `${infoPath}.bindingInfo.${key}`,
+              `Unknown key "${key}" on \`bindingInfo\`. The measured schema round-trips exactly ${BINDING_INFO_KEYS.join("/")} (${CELL_TYPE_PROPS_WRITE_SCHEMA.dataSources.dataSourceShape}); anything else is dead weight the platform discards.`,
+            ),
+          );
+        }
+      }
       if (!isNonEmptyString(bi.tableName) || !isNonEmptyString(bi.columnName) || !isNonEmptyString(infoRecord.columnName)) {
         out.push(
           diag(
@@ -919,6 +959,18 @@ function validateLibraries(
     }
     seen.add(segment);
   }
+  if (segments.length > 1 && segments.includes("None")) {
+    // `"None"` is the no-libraries *answer*, not one preset among others: `"None, AntDesign"`
+    // contradicts itself, and the platform's round-trip never produces it.
+    out.push(
+      diag(
+        "invalid-binding-value",
+        path,
+        `"libraries" must not combine "None" with other presets — "None" is the no-libraries preset, so ${JSON.stringify(raw)} contradicts itself. Declare "None" alone or drop it.`,
+      ),
+    );
+    return undefined;
+  }
   return segments.join(", ");
 }
 
@@ -962,6 +1014,17 @@ function validateUploadLimit(
           `\`${key}\` must be a non-negative number — \`sizeLimit\` is megabytes, \`maxUploadFileCount\` is files per call, and \`0\` means unlimited on both (#176).`,
         ),
       );
+    } else if (key === "maxUploadFileCount" && !Number.isInteger(value)) {
+      // A count of files per call cannot be fractional: `2.5` round-trips as a float the
+      // platform never produces, so the config would read as authoritative while meaning
+      // something the host cannot express.
+      out.push(
+        diag(
+          "invalid-binding-value",
+          `${path}.${key}`,
+          `\`maxUploadFileCount\` must be an integer — it counts files per call, and a fractional count is not a value the platform can carry.`,
+        ),
+      );
     } else {
       result[key] = value;
     }
@@ -984,20 +1047,7 @@ function validateUploadLimit(
  * `bindings` block is quietly demoted to pass-through, which is the one direction
  * (more permissive than declared) the Epic forbids.
  */
-/**
- * The output shape the registry hands in.
- *
- * Structurally identical to this module's own diagnostic — `code`/`path`/`message` — but typed
- * against the registry's wider code vocabulary, because the registry collects every sub-module's
- * findings into one list and this module contributes only its own codes. `BindingsConfigDiagnostic`
- * stays the type of the *result* half: a caller reading the failure of a standalone validation
- * should not have to know which other modules exist.
- */
-export interface BindingsDiagnosticSink {
-  push(diagnostic: BindingsConfigDiagnostic): unknown;
-}
-
-export function validateCellBindings(raw: unknown, path: string, out: BindingsDiagnosticSink): NormalizeCellBindingsResult {
+export function validateCellBindings(raw: unknown, path: string): NormalizeCellBindingsResult {
   const diagnostics: BindingsConfigDiagnostic[] = [];
   const warnings: BindingsConfigWarning[] = [];
 

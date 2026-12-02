@@ -213,8 +213,8 @@ describe("the written manifest carries the declaration, unconditionally", () => 
     expect(declared?.bindings?.states.permissions).toBe("managed-empty");
     expect(declared?.bindings?.states.dataSources).toBe("managed-empty");
     // Empty content survives serialization — the demotion-to-pass-through must not happen in JSON either.
-    expect((declared?.bindings?.content as Record<string, unknown>).permissions).toEqual([]);
-    expect((declared?.bindings?.content as Record<string, unknown>).uploadLimit).toEqual({});
+    expect((declared!.bindings!.content as Record<string, unknown>).permissions).toEqual([]);
+    expect((declared!.bindings!.content as Record<string, unknown>).uploadLimit).toEqual({});
 
     const plain = manifest.cells.find(cell => cell.cellId === "plain");
     // `null`, and present as a key: "takes over nothing" and "predates the feature" must never

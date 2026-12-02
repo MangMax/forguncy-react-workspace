@@ -38,7 +38,7 @@
 
 `build` / `plan` / `sync` 不需要 import：它们是 `@forguncy-react-workspace/cell-project` 的 `fgc-cell` 命令。
 
-**这一层之外不是业务 API。** 各包根入口导出的规格表、诊断规则、探针评分与证据 formatter 是工具链内部词汇，不承诺跨版本稳定；`core/browser`、`runtime/cell` 这类子路径选择的是**模块图**（Node 还是浏览器半边），不是第二套业务入口。分层由 [`consumer-surface.test.ts`](packages/cell-project/src/consumer-surface.test.ts) 钉住：扫描示例的真实 import，并固定 `cell-project` 根入口的导出清单。兼容代理（`dependency-resolver` → `core`、`dev-harness` → `runtime` 的再导出）仍可导入，但新代码应直接 import `core` / `runtime`；收敛范围见 [#105]，删除窗口见 [#126]。
+**这一层之外不是业务 API。** 各包根入口导出的规格表、诊断规则、探针评分与证据 formatter 是工具链内部词汇，不承诺跨版本稳定；`core/browser`、`runtime/cell` 这类子路径选择的是**模块图**（Node 还是浏览器半边），不是第二套业务入口。分层由 [`consumer-surface.test.ts`](packages/cell-project/src/consumer-surface.test.ts) 钉住：扫描示例的真实 import，并固定 `cell-project` 根入口的导出清单。收敛范围见 [#105]，删除窗口见 [#126]：兼容代理（`dependency-resolver` → `core`、`dev-harness` → `runtime` 的再导出）已在 #159 移除，不再可从根入口导入——直接 import `core` / `runtime`。
 
 ## 快速上手（可执行）
 
@@ -59,7 +59,7 @@ npm install -g /path/to/forguncy-react-workspace-cli-0.1.0-preview.1.tgz
 fgc-cell --help
 ```
 
-安装试用包时，npm 仍会从 registry 下载依赖。若 npm 提示 `@swc/core` 的安装脚本未获许可，但安装成功，可继续运行下面的两文件示例。
+安装试用包时，npm 仍会从 registry 下载依赖。tarball 只携带 CLI 实际可达的模块图，因此不会拉入本地开发 harness 专用的 `vite`、`@swc/core` 或 `react`。
 
 在一个空目录里创建 `forguncy.config.mjs`。把 `pageName` 和 `cell` 改为实际目标即可用于后续同步。
 

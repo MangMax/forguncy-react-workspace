@@ -11,6 +11,7 @@
  */
 
 import type { CompileCellResult } from "@forguncy-react-workspace/cell-compiler";
+import type { NormalizedCellBindings } from "@forguncy-react-workspace/core";
 
 import type { SyncDiagnostic } from "./diagnostics.ts";
 import { classifyCellDivergence } from "./divergence.ts";
@@ -245,6 +246,14 @@ export interface ConfirmCellWriteOptions {
   readonly port: ForguncySyncPort;
   readonly target: CellTarget;
   readonly artifact: CompileCellResult;
+  /**
+   * The binding declaration the write was made with (#179). Without it the read-back classification
+   * cannot compare the binding axis at all — the v2 marker's `bindings` hash mismatches the hash of
+   * "nothing declared", so a landed write on a bindings-managed cell would read as
+   * `previous-generation`/`not-written` even though it landed. Optional for the same reason it is
+   * everywhere else: a project that declares nothing threads nothing.
+   */
+  readonly bindings?: NormalizedCellBindings;
 }
 
 /**
@@ -278,9 +287,12 @@ export interface CellWriteConfirmation {
  * composition, and the batch's failure record is the same shape.
  */
 export async function confirmCellWriteOutcome(options: ConfirmCellWriteOptions): Promise<CellWriteConfirmation> {
-  const { port, target, artifact } = options;
+  const { port, target, artifact, bindings } = options;
   const { state } = await readCellState(port, target);
-  const divergence = classifyCellDivergence(state, artifact);
+  const divergence = classifyCellDivergence(state, artifact, {
+    ...(bindings === undefined ? {} : { bindings }),
+    pageName: target.pageName,
+  });
 
   switch (divergence.kind) {
     case "identical":
