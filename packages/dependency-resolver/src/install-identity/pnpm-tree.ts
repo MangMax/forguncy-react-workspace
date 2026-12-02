@@ -594,11 +594,34 @@ async function describeStoreEntry(
     return false;
   }
   const target = relativePath(storeDirectory, resolved).split(/[\\/]/).join("/");
-  if (target.startsWith("..")) {
+  if (escapesStore(target)) {
     return false;
   }
   described.push(`${slotRelativeName} -> ${target}`);
   return true;
+}
+
+/**
+ * Whether a normalized relative path escapes the base it was taken against — or is no relative
+ * path at all.
+ *
+ * Two shapes a bare `startsWith("..")` got wrong in opposite directions:
+ *
+ * - **Windows cross-drive paths.** `path.relative("C:\\a", "D:\\b")` has no answer inside the base,
+ *   so it returns the absolute `D:/b` verbatim — which does **not** start with `..`, and the old
+ *   check passed it through as if it were inside the store. The digest then carried a
+ *   machine-specific absolute path: two machines with the store on different drives compose
+ *   different identities for the same install, and a link pointing outside the store bypassed the
+ *   rejection entirely. An absolute result is exactly "outside the base", so it is rejected here.
+ * - **`..`-prefixed names.** A store entry legitimately named `..foo` starts with `..` without
+ *   escaping anything, and the old check rejected it. The escape is a `..` *segment*, which after
+ *   normalization is spelled exactly `..` or `../…`.
+ */
+function escapesStore(normalizedRelative: string): boolean {
+  if (isAbsolute(normalizedRelative) || /^[A-Za-z]:\//.test(normalizedRelative)) {
+    return true;
+  }
+  return normalizedRelative === ".." || normalizedRelative.startsWith("../");
 }
 
 /**
@@ -689,8 +712,10 @@ async function injectedDepsDigest(
         ? relativePath(storeDirectory, copy).split(/[\\/]/).join("/")
         : copy.split(/[\\/]/).join("/");
       // An absolute path outside both the project and the store is content this module cannot name
-      // portably, so it is `unknown` rather than a value carrying a machine directory.
-      if (location.startsWith("..")) {
+      // portably, so it is `unknown` rather than a value carrying a machine directory. A relative
+      // copy spelled `../…` escapes the project the same way, so the one check covers both — but it
+      // must match a `..` *segment*: a copy legitimately named `..foo` escapes nothing.
+      if (escapesStore(location)) {
         return null;
       }
       const files = await collectPackageFiles(copyRoot, copyRoot);
