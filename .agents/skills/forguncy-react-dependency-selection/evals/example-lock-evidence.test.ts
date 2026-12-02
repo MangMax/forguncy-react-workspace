@@ -160,6 +160,10 @@ const EXAMPLE_INVENTORY: Readonly<Record<string, ExampleEvidence>> = {
     rationale:
       "Imports the runtime façade as workspace source; the graph is workspace source, which never receives a dependency decision.",
   },
+  "sales-dashboard": {
+    kind: "none",
+    rationale: "The dashboard uses host React and the workspace runtime facade for its declared cell bindings.",
+  },
   "todo-devtools": {
     kind: "none",
     rationale:
