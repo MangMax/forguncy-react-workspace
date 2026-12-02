@@ -59,6 +59,12 @@ export interface SyncedCellReport {
     readonly stage: string;
     readonly operation: string;
     readonly mutationState: string;
+    /** Why the transport call failed — the error's own message, or the report would be unactionable. */
+    readonly message: string;
+    /** Whether the project save is known to have persisted after the failure (#93). */
+    readonly projectSave: string;
+    /** The flow's own retry guidance for this exact state — a rule, not a derived guess. */
+    readonly retryGuidance: string;
   } | null;
 }
 
@@ -165,6 +171,9 @@ function outcomeOf(outcome: CellSyncBatchReport["outcomes"][number]): SyncedCell
         stage: outcome.error.stage,
         operation: outcome.error.operation,
         mutationState: outcome.error.mutation.state,
+        message: outcome.error.message,
+        projectSave: outcome.error.projectSave,
+        retryGuidance: outcome.error.retryGuidance,
       },
     };
   }
@@ -243,7 +252,9 @@ export function formatProjectSyncReport(report: ProjectSyncReport): string {
     }
     if (cell.transportFailure !== null) {
       lines.push(
-        `  transport failure at ${cell.transportFailure.stage}/${cell.transportFailure.operation}: mutation state "${cell.transportFailure.mutationState}". Re-read the target before retrying — the executor does this itself, which is why a retry is safe.`,
+        `  transport failure at ${cell.transportFailure.stage}/${cell.transportFailure.operation}: mutation state "${cell.transportFailure.mutationState}", project save "${cell.transportFailure.projectSave}".`,
+        `  error: ${cell.transportFailure.message}`,
+        `  retry: ${cell.transportFailure.retryGuidance}`,
       );
     }
     lines.push("");

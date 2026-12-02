@@ -92,8 +92,13 @@ export async function findInstallLockfile(projectRoot: string): Promise<InstallL
   // process happens to be" — an identity that depends on the cwd.
   let directory = resolve(projectRoot);
   const claims: LockfileClaim[] = [];
+  // Every directory the walk visited, in nearest-first order, with the managers whose lockfiles it
+  // holds. The attribution filter below asks this table which managers a **nearer** directory claims
+  // without re-reading the tree.
+  const walked: { readonly directory: string; readonly managers: ReadonlySet<ManagerKind> }[] = [];
 
   for (;;) {
+    const managers = new Set<ManagerKind>();
     const names = candidateNamesFor();
     for (const name of names) {
       const path = join(directory, name);
@@ -106,6 +111,7 @@ export async function findInstallLockfile(projectRoot: string): Promise<InstallL
         }
         if (state.kind === "read") {
           claims.push({ directory, name, digest: digestOfBytes(state.bytes) });
+          managers.add(MANAGER_BY_LOCKFILE[name] as ManagerKind);
         }
         continue;
       }
@@ -116,8 +122,10 @@ export async function findInstallLockfile(projectRoot: string): Promise<InstallL
       }
       if (state.kind === "read") {
         claims.push({ directory, name, digest: digestOf(state.text) });
+        managers.add(MANAGER_BY_LOCKFILE[name] as ManagerKind);
       }
     }
+    walked.push({ directory, managers });
 
     const parent = dirname(directory);
     if (parent === directory) {
@@ -128,6 +136,30 @@ export async function findInstallLockfile(projectRoot: string): Promise<InstallL
 
   if (claims.length === 0) {
     return { kind: "none" };
+  }
+
+  // The project's **declared** manager, when its manifest names one. This is the one place a
+  // declaration is allowed to speak, and it is narrow in both directions: it never *selects* a
+  // lockfile (every recognized name is still claimed — see {@link candidateNamesFor}), and it only
+  // ever *drops an ancestor* whose install cannot reach here. The measurement that forbids
+  // declaration-based selection — a `pnpm`-declared project with a live `package-lock.json` — is
+  // unaffected, because both lockfiles sit in the project itself, which is never filtered as an
+  // ancestor of itself.
+  let declaredManager: ManagerKind | undefined;
+  const manifestState = await readTextFile(join(resolve(projectRoot), "package.json"));
+  if (manifestState.kind === "read") {
+    try {
+      const field = (JSON.parse(manifestState.text) as { readonly packageManager?: unknown }).packageManager;
+      if (typeof field === "string") {
+        const name = field.split("@")[0] as string;
+        if (name === "pnpm" || name === "npm" || name === "yarn" || name === "bun") {
+          declaredManager = name;
+        }
+      }
+    } catch {
+      // A corrupt manifest is reported through the identity's other axes; here it simply declares
+      // nothing, which is the conservative direction for the filter below.
+    }
   }
 
   // Keep only the claims that can plausibly own this project's install, using the same attribution
@@ -146,6 +178,45 @@ export async function findInstallLockfile(projectRoot: string): Promise<InstallL
   const candidates: LockfileClaim[] = [];
   let attributionUndecidable = false;
   for (const claim of claims) {
+    // **Nearer lockfile shadowing.** A lockfile in a directory strictly nearer than the claim's is
+    // an install boundary the ancestor cannot see past: the nearer directory's install — present or
+    // only planned — is what this project resolves in first, and the farther lockfile does not
+    // describe it. Without this rule the scan below was vacuous exactly when it mattered: a project
+    // whose tree carries only dot entries (or no `node_modules` at all) offered no package evidence,
+    // so an unrelated ancestor lockfile — the stray `~/package-lock.json` shape, or any ancestor
+    // project's own lockfile and install — survived the scan and the count came out `unknown` for
+    // every such project beneath it, on every developer machine that happened to carry one.
+    //
+    // Two shadowing matches, each evidence of a boundary rather than a guess:
+    //
+    // 1. **Same manager.** A nearer lockfile of the *same* manager shadows a farther one — the
+    //    nearer install is that manager's tree, and the farther lockfile cannot describe it. This
+    //    needs no declaration: the lockfile name is the manager's own spelling.
+    // 2. **Declared manager.** A nearer lockfile of the project's *declared* manager shadows every
+    //    farther claim. The declaration is the project saying which install it lives in, and a
+    //    lockfile of that manager in its own directory is the boundary of that install. This is
+    //    what lets a declared `yarn`/`npm`/`bun` project read as its own identity rather than as
+    //    `unknown` beneath an ancestor that runs a different manager.
+    //
+    // Deliberately **not** shadowed: a nearer lockfile of a *different, undeclared* manager. A
+    // workspace member's leftover `package-lock.json` beside the workspace root's real
+    // `pnpm-lock.yaml` is exactly that shape, and the root's install may genuinely be the one the
+    // member resolves through — so both claims must survive and count as the ambiguity they are
+    // rather than the leftover winning by default (the false fresh #94's review rounds removed).
+    const claimManager = MANAGER_BY_LOCKFILE[claim.name] as ManagerKind;
+    let shadowed = false;
+    for (const entry of walked) {
+      if (entry.directory === claim.directory) {
+        break;
+      }
+      if (entry.managers.has(claimManager) || (declaredManager !== undefined && entry.managers.has(declaredManager))) {
+        shadowed = true;
+        break;
+      }
+    }
+    if (shadowed) {
+      continue;
+    }
     const attribution = await nearerInstallIsAttributableTo(resolve(projectRoot), claim.directory);
     if (attribution === "attributable") {
       candidates.push(claim);
@@ -255,6 +326,17 @@ async function nearerInstallIsAttributableTo(
       }
       // Present and unreadable is "cannot say", not "no install here".
       return "unknown";
+    }
+
+    // Install **markers** are evidence of a boundary even when the tree carries nothing else: a
+    // nearer `node_modules` holding `.modules.yaml`, `.pnpm` or `.package-lock.json` is a tree a
+    // manager wrote for a *nearer* install, and the claim's lockfile does not describe it. Checking
+    // the packages alone left the dot-only shape invisible — measured on a machine whose temp tree
+    // carried only `.bin`/`.package-lock.json` entries — and the stray ancestor then survived a scan
+    // that had everything it needed to answer. `.bin` is *not* one of these: managers create it for
+    // trees that share the install above them, so it names no boundary of its own.
+    if (entries.some(entry => entry === ".modules.yaml" || entry === ".pnpm" || entry === ".package-lock.json")) {
+      return "not-attributable";
     }
 
     // Every package directory at this level, with scopes expanded one level so `@scope/name` entries

@@ -12,7 +12,10 @@ import { locatePackage } from "../package-locator.ts";
 import { readInstallGraphIdentity } from "./install-graph-identity.ts";
 
 /** This package's root, so `rolldown` is resolved from the tree that actually imports it. */
-const packageRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+// Three levels up: this module sits in `src/install-identity/`, so two `dirname`s stop at `src`
+// rather than the package root — and a lookup rooted there resolves `rolldown` out of whatever
+// ancestor happens to shadow the dependency, or out of nothing at all.
+const packageRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
 
 /**
  * The installed version of a package, resolved from `base`'s location, or null.

@@ -180,6 +180,9 @@ function claimsAlias(entry: Alias, moduleId: string): boolean {
   if (find instanceof RegExp) {
     const { lastIndex } = find;
     try {
+      // Reset before the test: a `/g` or `/y` pattern's `lastIndex` is wherever the *previous*
+      // caller left it, so without the reset this predicate would answer for a suffix.
+      find.lastIndex = 0;
       return find.test(moduleId);
     } finally {
       find.lastIndex = lastIndex;

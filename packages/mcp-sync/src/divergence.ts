@@ -57,7 +57,13 @@ import type { FrontendLibraryReference, NormalizedCellBindings } from "@forguncy
 
 import { diffDeclaredBindings } from "./bindings-sync.ts";
 import type { BindingFieldDrift } from "./bindings-sync.ts";
-import { fingerprintArtifact, fingerprintArtifactCode, fingerprintDeclaredBindings, readSyncMarker } from "./fingerprint.ts";
+import {
+  fingerprintArtifact,
+  fingerprintArtifactCode,
+  fingerprintDeclaredBindings,
+  fingerprintDeclaredReadBack,
+  readSyncMarker,
+} from "./fingerprint.ts";
 
 // ---------------------------------------------------------------------------
 // The observed state
@@ -322,9 +328,28 @@ export function classifyCellDivergence(
   // deployment only when both the artifact and the declared bindings match what was
   // written. A v1 cell has no `bindings` hash, so this check is vacuously true for it —
   // which is correct, because a v1 cell asserts nothing about bindings.
-  const bindingsHashMatches = marker.bindings === undefined || marker.bindings === fingerprintDeclaredBindings(options.bindings);
+  // A v1 marker covers only the code, so the bindings axis is vacuously matched **only when
+  // nothing is being declared**: a sync that newly declares bindings on a v1 cell is a takeover,
+  // not an identity, and must not be skipped — otherwise adding a `bindings` block to the config
+  // would silently never reach the designer. An absent or fieldless declaration asserts nothing,
+  // so the v1 cell stays what it is.
+  const bindingsHashMatches =
+    marker.bindings === undefined
+      ? options.bindings === undefined || options.bindings.declaredFields.length === 0
+      : marker.bindings === fingerprintDeclaredBindings(options.bindings, pageName);
 
-  if (bindingDrift.length > 0) {
+  // What the last sync *wrote*, re-derived from the read-back. When this equals `marker.bindings`
+  // the designer's copy is untouched, so any difference between the read-back and the *current*
+  // declaration is a repository-side edit — a takeover upgrade — rather than designer drift.
+  // Without this second check, every legitimate config-side binding update on an already-synced
+  // cell would read as `binding-drifted` and refuse to sync.
+  const readBackMatchesMarker =
+    marker.bindings !== undefined &&
+    options.bindings !== undefined &&
+    state.declaredBindings !== undefined &&
+    marker.bindings === fingerprintDeclaredReadBack(options.bindings, state.declaredBindings, pageName);
+
+  if (bindingDrift.length > 0 && !readBackMatchesMarker) {
     // Binding drift outranks the artifact-equality kinds: a cell whose code is current
     // but whose declared bindings were edited in the designer is drifted, full stop.
     // Naming it separately is what lets the report say *which* field, instead of the

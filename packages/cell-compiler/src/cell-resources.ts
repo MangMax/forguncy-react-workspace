@@ -48,6 +48,7 @@ import path from "node:path";
 
 import {
   CELL_ASSET_INLINE_LIMIT_BYTES,
+  cellStaticAssetMediaType,
   cellUnsupportedAssetRefusal,
   classifyCellResource,
   effectiveCellResourceQuery,
@@ -247,21 +248,28 @@ export const CELL_STYLE_INSTALLER_SOURCE = `var __forguncyCellStyleRegistry = (f
   var existing = root.__forguncyCellStyleRegistry;
   if (existing && typeof existing === "object") return existing;
   var registry = { styles: Object.create(null), install: function (styleId, css) {
+    var documentObject = root.document;
+    var styleTarget = documentObject ? (documentObject.head || documentObject.documentElement) : null;
     var record = registry.styles[styleId];
     if (record) {
       record.references += 1;
       if (record.element && record.element.textContent !== css) record.element.textContent = css;
+      // A detached element means the platform removed the tag without a release —
+      // re-attach it rather than counting references on a style nothing renders.
+      if (record.element && !record.element.parentNode && styleTarget) {
+        styleTarget.appendChild(record.element);
+      }
       return record.references;
     }
-    var documentObject = root.document;
     if (!documentObject || !documentObject.createElement) return 0;
     var element = documentObject.querySelector
       ? documentObject.querySelector("style[data-forguncy-cell-style='" + styleId + "']")
       : null;
     if (!element) {
+      if (!styleTarget) return 0;
       element = documentObject.createElement("style");
       element.setAttribute("data-forguncy-cell-style", styleId);
-      (documentObject.head || documentObject.documentElement).appendChild(element);
+      styleTarget.appendChild(element);
     }
     if (element.textContent !== css) element.textContent = css;
     registry.styles[styleId] = { element: element, references: 1 };
@@ -390,7 +398,7 @@ async function readCellStyle(
     css,
     fileName: filePath,
     inlineLimitBytes,
-    loadAsset: url => readCssReferencedAsset(filePath, url),
+    loadAsset: url => readCssReferencedAsset(filePath, url, inlineLimitBytes),
   });
 
   if (!rewritten.ok) {
@@ -449,14 +457,33 @@ function readCellStaticAsset(
   };
 }
 
-/** Resolves one `url(…)` from a stylesheet against that stylesheet's own directory. */
-function readCssReferencedAsset(stylesheetPath: string, url: string): { fileName: string; bytes: Uint8Array } | undefined {
+/**
+ * Resolves one `url(…)` from a stylesheet against that stylesheet's own directory.
+ *
+ * The extension and size questions are answered *before* the read: a file the rewrite
+ * is guaranteed to refuse (an unsupported extension, or more bytes than the inline
+ * limit) is never read into memory — the violation detail needs only the accurate
+ * byte count, which `statSync` answers, so a zero-filled buffer of the real length
+ * stands in for content the refusal path never uses.
+ */
+function readCssReferencedAsset(
+  stylesheetPath: string,
+  url: string,
+  inlineLimitBytes: number,
+): { fileName: string; bytes: Uint8Array } | undefined {
   if (url.startsWith("node:")) {
     return undefined;
   }
   const candidate = path.resolve(path.dirname(stylesheetPath), url);
   if (!isRegularFile(candidate)) {
     return undefined;
+  }
+  if (cellStaticAssetMediaType(candidate) === undefined) {
+    return { fileName: candidate, bytes: new Uint8Array(0) };
+  }
+  const size = statSync(candidate).size;
+  if (size > inlineLimitBytes) {
+    return { fileName: candidate, bytes: new Uint8Array(size) };
   }
   return { fileName: candidate, bytes: readFileSync(candidate) };
 }

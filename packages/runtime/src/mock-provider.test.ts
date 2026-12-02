@@ -372,7 +372,7 @@ describe("measured member defaults", () => {
     // On any machine, the local wall clock of a UTC-noon instant reinterpreted as UTC is
     // offset from the naive epoch formula by exactly the local-timezone shift — so the
     // two candidate answers differ, and the mock must give the wall-clock one. Computing
-    // the wall-clock expectation here (rather than writing 46023.833…​3 down) is what
+    // the wall-clock expectation here (rather than writing 46023.833…3 down) is what
     // keeps the test about the arithmetic instead of about one machine's timezone.
     const wallClockAsUtc =
       (Date.UTC(

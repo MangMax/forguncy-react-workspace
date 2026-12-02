@@ -74,7 +74,7 @@ interface InterceptionResolver {
   readonly interceptionFor: (specifier: string, importer: string | undefined) => Interception | undefined;
   readonly referencedSpecifiers: Set<string>;
   readonly referencedPackages: Set<string>;
-  readonly fallThroughResolutions: Map<string, string>;
+  readonly fallThroughResolutions: Map<string, Set<string>>;
   readonly hostFindings: Map<string, HostBridgeDiagnostic>;
   readonly extensionFindings: Map<string, ExtensionExternalDiagnostic>;
   /** Consulted once with no references, so a plan-level finding cannot hide. */
@@ -122,7 +122,10 @@ export function createInterceptionResolver(
   // module id Rolldown would have used anyway. Provenance so the report can name
   // the real bare specifier (`sneaky-dep/subpath`) instead of the folded package
   // root (`sneaky-dep`), preserving exact-subpath decision precedence.
-  const fallThroughResolutions = new Map<string, string>();
+  // One specifier can resolve differently per importer (aliases, nested
+  // node_modules), so the resolution is a *set* per specifier rather than a
+  // single id — a second importer's answer must not overwrite the first's.
+  const fallThroughResolutions = new Map<string, Set<string>>();
   const referencedPackages = new Set<string>();
   const hostFindings = new Map<string, HostBridgeDiagnostic>();
   const extensionFindings = new Map<string, ExtensionExternalDiagnostic>();
@@ -335,7 +338,12 @@ export async function resolveCellSpecifier(
     // what that means, not this pass.
     const resolved = await context.resolve(source, importer, { ...options, skipSelf: true });
     if (resolved !== null && resolved.external !== true) {
-      resolver.fallThroughResolutions.set(source, resolved.id);
+      let ids = resolver.fallThroughResolutions.get(source);
+      if (ids === undefined) {
+        ids = new Set<string>();
+        resolver.fallThroughResolutions.set(source, ids);
+      }
+      ids.add(resolved.id);
     }
     return null;
   }
@@ -405,15 +413,25 @@ export interface ResourceResolutionState {
   readonly refusals: CellResourceRefusal[];
   /** One resource per resolved module id, so a CSS file imported twice is inlined once. */
   readonly byModuleId: Map<string, CellResourceResolution>;
+  /** Successful resolutions by their *generated* module id, so the load hook answers in O(1). */
+  readonly byGeneratedModuleId: Map<string, CellResourceResolution>;
+  /**
+   * Whether generated module text is rendered. The preflight classifies but never loads a
+   * module it did not resolve — so the CSS rewrite's base64 encoding is dead work there, and
+   * `false` skips it rather than running the whole pipeline twice per compile.
+   */
+  readonly emitSource: boolean;
 }
 
-export function createResourceState(dir: string, inlineLimitBytes: number): ResourceResolutionState {
+export function createResourceState(dir: string, inlineLimitBytes: number, emitSource = true): ResourceResolutionState {
   return {
     dir,
     inlineLimitBytes,
     resources: [],
     refusals: [],
     byModuleId: new Map(),
+    byGeneratedModuleId: new Map(),
+    emitSource,
   };
 }
 
@@ -474,6 +492,7 @@ async function resolveResourceSpecifier(
     importer,
     fileId: resolved.id,
     inlineLimitBytes: state.inlineLimitBytes,
+    emitSource: state.emitSource,
   });
   state.byModuleId.set(resolved.id, outcome);
 
@@ -481,6 +500,7 @@ async function resolveResourceSpecifier(
     state.refusals.push(outcome.refusal);
     throwResourceRefusal([outcome.refusal]);
   }
+  state.byGeneratedModuleId.set(outcome.moduleId, outcome);
 
   // The ledger's path is project-relative: an absolute path would make the same build's report
   // differ between machines, which is a determinism claim the artifact contract makes.
@@ -501,10 +521,9 @@ export function resolveResourceModule(
   state: ResourceResolutionState,
   moduleId: string,
 ): { readonly code: string; readonly moduleType: "js"; readonly moduleSideEffects: "no-treeshake" } | undefined {
-  for (const outcome of state.byModuleId.values()) {
-    if (outcome.ok && outcome.moduleId === moduleId) {
-      return { code: outcome.source, moduleType: "js", moduleSideEffects: "no-treeshake" };
-    }
+  const outcome = state.byGeneratedModuleId.get(moduleId);
+  if (outcome !== undefined && outcome.ok) {
+    return { code: outcome.source, moduleType: "js", moduleSideEffects: "no-treeshake" };
   }
   return undefined;
 }

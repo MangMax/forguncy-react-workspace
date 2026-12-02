@@ -83,8 +83,19 @@ export async function linkTargetsDigest(installRoot: string): Promise<string | n
   // a skills template's `.github/workflows` alike — so a bound on ordinary depth reports `unknown` for
   // a perfectly readable install. Only the nesting of installs is a bound worth having: each one is a
   // graph this walk has to descend into again, and that is both the cost and the cycle risk.
+  //
+  // The **breadth** of the tree is budgeted separately, and this one is pure cost containment rather
+  // than correctness: an attribution answer can resolve a far-away install root (measured: a project
+  // inside a temp directory that is itself an npm project, whose root holds a decade of scratch —
+  // 107 876 directories), and the scan of what is really there is then bounded only by the disk. A
+  // tree past the budget is one this digest cannot honestly describe inside any probe budget, so it
+  // is answered as `unknown` — the fail-closed direction the depth budget already uses — rather than
+  // scanning for minutes. The number is calibrated against this repository's own workspace, the
+  // largest real tree available: 2 243 directories in half a second.
+  const MAX_SCANNED_DIRECTORIES = 8_192;
+  let scanned = 0;
   const collectLocations = async (directory: string, depth: number): Promise<boolean> => {
-    if (depth > MAX_LINK_SEARCH_DEPTH) {
+    if (depth > MAX_LINK_SEARCH_DEPTH || scanned > MAX_SCANNED_DIRECTORIES) {
       return false;
     }
     let dirents: Dirent[];
@@ -95,6 +106,14 @@ export async function linkTargetsDigest(installRoot: string): Promise<string | n
       const code = (error as { readonly code?: unknown } | null)?.code;
       return code === "ENOENT" || code === "ENOTDIR";
     }
+    // The children of one directory are scanned **concurrently**, and that is a measured cost
+    // decision rather than a style one: the walk is pure I/O, and awaiting each child in turn
+    // serialized one round-trip per directory — measured at ~19 s on a machine whose install root
+    // held 107 876 directories, long past any probe budget. `Promise.all` over one directory's
+    // entries keeps every guarantee the walk needs — `locations` is consumed as a set and the
+    // digest sorts its output, so completion order is not observable — while the reads overlap.
+    scanned += dirents.filter(entry => entry.isDirectory()).length;
+    const pending: Promise<boolean>[] = [];
     for (const entry of dirents) {
       if (!entry.isDirectory()) {
         continue;
@@ -106,24 +125,21 @@ export async function linkTargetsDigest(installRoot: string): Promise<string | n
         continue;
       }
       const path = join(directory, entry.name);
-      let complete: boolean;
       if (entry.name === "node_modules") {
         locations.push(path);
         // A `node_modules` inside the tree can itself contain one (npm's nested install), and pnpm's
         // virtual store puts each package's own `node_modules` under `.pnpm/<name>@<version>/` — so
         // nesting an install is what consumes the budget.
-        complete = await collectLocations(path, depth + 1);
+        pending.push(collectLocations(path, depth + 1));
       } else {
         // An ordinary directory costs nothing: a long workspace path or a deep `lib/` inside a store
         // entry is still the same install, and charging for it would report `unknown` for every
         // ordinary project (measured: 200 directories past the bound that way).
-        complete = await collectLocations(path, depth);
-      }
-      if (!complete) {
-        return false;
+        pending.push(collectLocations(path, depth));
       }
     }
-    return true;
+    const results = await Promise.all(pending);
+    return results.every(complete => complete);
   };
   if (!(await collectLocations(installRoot, 0))) {
     return null;

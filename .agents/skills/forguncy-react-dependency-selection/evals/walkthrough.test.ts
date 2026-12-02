@@ -276,12 +276,66 @@ async function withShellScriptRoot<T>(body: (root: string, script: (source: stri
   }
 }
 
+/**
+ * The bash executable to spawn, resolved once.
+ *
+ * Bare `"bash"` is correct on POSIX but wrong on Windows in a way the error does not name:
+ * `C:\Windows\System32\bash.exe` is the WSL relay stub, it wins `PATH` resolution ahead of Git
+ * for Windows' own bash, and it fails with `execvpe(/bin/bash) failed: No such file or directory`
+ * — a message about WSL's innards, on a machine whose Git bash is perfectly well installed. So on
+ * Windows the resolution is explicit, in order: `GIT_BASH` (an override a contributor can set),
+ * the bash shipped beside the `git.exe` on `PATH` (`bin/bash.exe` or the MSYS `usr/bin/bash.exe`
+ * sibling), and the stock `Program Files` locations. `System32\bash.exe` is excluded deliberately,
+ * and a machine with no Git for Windows fails with a message that says so rather than with the
+ * stub's.
+ */
+function resolveBash(): string {
+  if (process.platform !== "win32") {
+    return "bash";
+  }
+  if (process.env.GIT_BASH !== undefined && existsSync(process.env.GIT_BASH)) {
+    return process.env.GIT_BASH;
+  }
+  const system32 = join(process.env.SystemRoot ?? "C:\\Windows", "System32").toLowerCase();
+  for (const entry of (process.env.PATH ?? "").split(";")) {
+    if (entry.trim().length === 0 || entry.toLowerCase().startsWith(system32)) {
+      continue;
+    }
+    if (!existsSync(join(entry, "git.exe"))) {
+      continue;
+    }
+    // `<git>/cmd/git.exe` is the stock layout; the bash beside it is `<git>/bin/bash.exe`, and
+    // MSYS keeps a second copy in `usr/bin`.
+    for (const candidate of [join(entry, "..", "bin", "bash.exe"), join(entry, "..", "usr", "bin", "bash.exe"), join(entry, "bash.exe")]) {
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  for (const root of [process.env["ProgramFiles"], process.env["ProgramFiles(x86)"]]) {
+    if (root === undefined) {
+      continue;
+    }
+    for (const candidate of [join(root, "Git", "bin", "bash.exe"), join(root, "Git", "usr", "bin", "bash.exe")]) {
+      if (existsSync(candidate)) {
+        return candidate;
+      }
+    }
+  }
+  throw new Error(
+    "Git for Windows' bash.exe was not found: the walkthrough block is POSIX shell, and " +
+      "System32\\bash.exe is the WSL stub rather than a usable interpreter. Install Git for " +
+      "Windows or point GIT_BASH at a real bash.exe.",
+  );
+}
+
 /** Runs a shell script, returning the exit code and both streams rather than throwing. */
 async function shell(script: string): Promise<CommandResult> {
   // `bash` on both platforms: the block is POSIX shell and Git for Windows ships bash, so the
-  // test exercises the same interpreter a contributor would retype into.
+  // test exercises the same interpreter a contributor would retype into. The Windows resolution is
+  // explicit for the reason `resolveBash` records.
   try {
-    const { stdout, stderr } = await run("bash", ["-c", script], { cwd: REPOSITORY_ROOT, maxBuffer: 64 * 1024 * 1024 });
+    const { stdout, stderr } = await run(resolveBash(), ["-c", script], { cwd: REPOSITORY_ROOT, maxBuffer: 64 * 1024 * 1024 });
     return { code: 0, stdout, stderr };
   } catch (error) {
     const failure = error as { code?: number; stdout?: string; stderr?: string };
@@ -435,7 +489,7 @@ describe("the Skill's documented walkthrough runs as written", () => {
         .replace(/\.agents\/skills[^\s]*select_dependency\.mjs/g, join(REPOSITORY_ROOT, CLI_RELATIVE).split("\\").join("/"))
         .split("<root>")
         .join(root);
-      const shell = process.platform === "win32" ? "bash" : "sh";
+      const shell = process.platform === "win32" ? resolveBash() : "sh";
       let result: CommandResult;
       try {
         const { stdout, stderr } = await run(shell, ["-c", resolved], { cwd: REPOSITORY_ROOT, maxBuffer: 64 * 1024 * 1024 });

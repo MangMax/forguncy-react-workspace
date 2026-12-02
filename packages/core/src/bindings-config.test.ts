@@ -35,8 +35,7 @@ import type { BindingsConfigDiagnostic, NormalizeCellBindingsResult, NormalizedC
 
 /** The validation, or a failure that prints the diagnostics instead of an empty diff. */
 function validateOrThrow(raw: unknown): NormalizeCellBindingsResult & { readonly ok: true } {
-  const sink: BindingsConfigDiagnostic[] = [];
-  const result = validateCellBindings(raw, "cells.orderList.bindings", sink);
+  const result = validateCellBindings(raw, "cells.orderList.bindings");
   if (!result.ok) {
     throw new Error(
       `Expected this bindings block to validate:\n${result.diagnostics
@@ -49,8 +48,7 @@ function validateOrThrow(raw: unknown): NormalizeCellBindingsResult & { readonly
 
 /** The diagnostics of a block that must fail validation. */
 function diagnosticsOf(raw: unknown): readonly BindingsConfigDiagnostic[] {
-  const sink: BindingsConfigDiagnostic[] = [];
-  const result = validateCellBindings(raw, "cells.orderList.bindings", sink);
+  const result = validateCellBindings(raw, "cells.orderList.bindings");
   if (result.ok) {
     throw new Error("Expected this bindings block to be refused, and it validated instead.");
   }

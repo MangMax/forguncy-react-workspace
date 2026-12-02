@@ -40,6 +40,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
+import { ForguncyConfigError } from "@forguncy-react-workspace/core";
 import type { CellOverwritePolicy, ForguncySyncPort } from "@forguncy-react-workspace/mcp-sync";
 import { FORGUNCY_SYNC_PORT_METHODS } from "@forguncy-react-workspace/mcp-sync";
 
@@ -54,15 +55,21 @@ import {
   syncProject,
 } from "./index.ts";
 
+const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/forguncy-react-workspace#试用全局-cli";
+
 const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell project.
+
+${QUICKSTART}
 
   fgc-cell build  [--project <dir>] [--out <dir>] [--json]
       Compile every declared Cell and write the artifacts + manifest under --out
       (default: .fgc/build). Makes no remote call.
 
-  fgc-cell plan   [--project <dir>] [--port <module>] [--overwrite <policy>] [--json]
+  fgc-cell plan   [--project <dir>] [--port <module>] [--overwrite <policy>]
+                  [--restore | --restore-all] [--json]
       Report what a sync would do. Without --port nothing is contacted; with --port
       the project's extension listing and each target are read, and nothing is written.
+      --restore/--restore-all plan the same overwrite a sync under those flags would perform.
 
   fgc-cell sync   --port <module> [--project <dir>] [--on-transport-failure <stop|continue>]
                   [--on-failed-run <stop|continue>] [--restore | --restore-all] [--json]
@@ -72,11 +79,14 @@ const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell projec
       reported field by field. --restore overwrites the declared bindings from the repository
       but preserves the eventHandlers command body; --restore-all additionally clears that body.
 
-  --overwrite <policy>   preserve-designer-edits (default) | force. Applies to plan.
-  --restore              sync: overwrite declared bindings from the repo, keep event command bodies.
-  --restore-all          sync: overwrite declared bindings and clear event command bodies.
+  --overwrite <policy>   preserve-designer-edits (default) | force. Applies to plan and sync;
+                         mutually exclusive with --restore/--restore-all.
+  --restore              overwrite declared bindings from the repo, keep event command bodies.
+  --restore-all          overwrite declared bindings and clear event command bodies.
   --project <dir>        Project root. Defaults to the current directory.
+  --out <dir>            build: output directory. Defaults to .fgc/build.
   --json                 Print the machine-readable report instead of the prose one.
+  -h, --help             Print this usage. Works after the subcommand too.
 
 A --port module exports a ForguncySyncPort as its default export or as \`port\`.
 `;
@@ -86,8 +96,19 @@ interface ParsedArguments {
   readonly options: Readonly<Record<string, string | boolean>>;
 }
 
-const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all"]);
+const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
 const VALUE_OPTIONS = new Set(["project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run"]);
+
+/**
+ * The options each verb actually reads. An option another verb owns is refused rather than
+ * silently ignored: `--out` on `sync` would otherwise exit 0 while writing nothing where the
+ * caller asked, which is the same fail-open shape as a misspelt flag — with a valid spelling.
+ */
+const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  build: new Set(["project", "out", "json", "help"]),
+  plan: new Set(["project", "port", "overwrite", "restore", "restore-all", "json", "help"]),
+  sync: new Set(["project", "port", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
+};
 
 class UsageError extends Error {
   readonly code = "usage-error";
@@ -111,13 +132,24 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
     if (!token.startsWith("--")) {
       throw new UsageError(`Unexpected argument "${token}".`);
     }
-    const [name, inline] = token.slice(2).split("=", 2);
-    if (name === undefined || (!BOOLEAN_OPTIONS.has(name) && !VALUE_OPTIONS.has(name))) {
-      throw new UsageError(`Unknown option "--${name ?? ""}". Known options: ${[...BOOLEAN_OPTIONS, ...VALUE_OPTIONS].map(option => `--${option}`).join(", ")}.`);
+    // Split on the FIRST `=` only: `--project=a=b` names the directory `a=b`, and splitting
+    // on every `=` would silently truncate the value to `a`.
+    const body = token.slice(2);
+    const equalsAt = body.indexOf("=");
+    const name = equalsAt === -1 ? body : body.slice(0, equalsAt);
+    const inline = equalsAt === -1 ? undefined : body.slice(equalsAt + 1);
+    if (name === "" || (!BOOLEAN_OPTIONS.has(name) && !VALUE_OPTIONS.has(name))) {
+      throw new UsageError(`Unknown option "--${name}". Known options: ${[...BOOLEAN_OPTIONS, ...VALUE_OPTIONS].map(option => `--${option}`).join(", ")}.`);
     }
     if (BOOLEAN_OPTIONS.has(name)) {
-      options[name] = inline === undefined ? true : inline !== "false";
+      if (inline !== undefined && inline !== "true" && inline !== "false") {
+        throw new UsageError(`--${name} accepts only "true" or "false"; received ${JSON.stringify(inline)}.`);
+      }
+      options[name] = inline !== "false";
       continue;
+    }
+    if (inline !== undefined && inline === "") {
+      throw new UsageError(`--${name} needs a non-empty value.`);
     }
     const value = inline ?? rest[index + 1];
     if (value === undefined || value.startsWith("--")) {
@@ -128,6 +160,20 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
   }
 
   return { command, options };
+}
+
+/** Refuses options the command never reads, naming the ones it does. */
+function enforceCommandOptions(command: string, options: ParsedArguments["options"]): void {
+  const allowed = COMMAND_OPTIONS[command];
+  if (allowed === undefined) {
+    return;
+  }
+  const refused = Object.keys(options).filter(name => !allowed.has(name));
+  if (refused.length > 0) {
+    throw new UsageError(
+      `"${command}" does not accept ${refused.map(name => `--${name}`).join(", ")}. Its options: ${[...allowed].filter(name => name !== "help").map(name => `--${name}`).join(", ")}.`,
+    );
+  }
 }
 
 function requireValue(options: ParsedArguments["options"], name: string): string {
@@ -241,17 +287,24 @@ async function runBuild(options: ParsedArguments["options"]): Promise<number> {
 }
 
 async function runPlan(options: ParsedArguments["options"]): Promise<number> {
+  // Everything the command line carries is validated BEFORE the project is compiled: a bad
+  // flag must fail fast rather than after a full compile, and `--port` is loaded first for the
+  // same reason — a wiring mistake is cheaper to report before the build runs.
   const root = resolve(requireValueProject(options));
-  const overwrite = overwritePolicy(options);
+  // `plan` accepts --restore/--restore-all too: it reports what a sync under that policy would
+  // do, and refusing them here would make the two verbs disagree about the same overwrite
+  // decision.
+  const overwrite = syncOverwritePolicy(options);
+  const portSpecifier = options.port;
+  const port = typeof portSpecifier === "string" ? await loadPort(portSpecifier, root) : undefined;
+
   const build = await compileProject({ root, write: false });
   const planOptions = overwrite === undefined ? {} : { overwrite };
-
-  const portSpecifier = options.port;
   const plan =
-    typeof portSpecifier === "string"
+    port !== undefined && typeof portSpecifier === "string"
       ? await planProjectAgainstPort(build, {
           ...planOptions,
-          port: await loadPort(portSpecifier, root),
+          port,
           portDescription: `--port ${portSpecifier}`,
         })
       : planProject(build, planOptions);
@@ -268,23 +321,23 @@ async function runPlan(options: ParsedArguments["options"]): Promise<number> {
 }
 
 async function runSync(options: ParsedArguments["options"]): Promise<number> {
+  // Flags and the port are validated before anything is compiled — see `runPlan`.
   const root = resolve(requireValueProject(options));
   const portSpecifier = requireValue(options, "port");
+  const overwrite = syncOverwritePolicy(options);
+  const onTransportFailure = failurePolicy(options, "on-transport-failure");
+  const onFailedRun = failurePolicy(options, "on-failed-run");
+  const port = await loadPort(portSpecifier, root);
 
   // The build is in memory: `sync` compiles from the project's source rather than trusting a file
   // a previous run may have left, so what it writes is what this project compiles to now.
   const build = await compileProject({ root, write: false });
-  const overwrite = syncOverwritePolicy(options);
   const report = await syncProject(build, {
-    port: await loadPort(portSpecifier, root),
+    port,
     portDescription: `--port ${portSpecifier}`,
     ...(overwrite === undefined ? {} : { overwrite }),
-    ...(failurePolicy(options, "on-transport-failure") === undefined
-      ? {}
-      : { onTransportFailure: failurePolicy(options, "on-transport-failure") }),
-    ...(failurePolicy(options, "on-failed-run") === undefined
-      ? {}
-      : { onFailedRun: failurePolicy(options, "on-failed-run") }),
+    ...(onTransportFailure === undefined ? {} : { onTransportFailure }),
+    ...(onFailedRun === undefined ? {} : { onFailedRun }),
   });
 
   if (options.json === true) {
@@ -311,9 +364,12 @@ async function main(argv: readonly string[]): Promise<number> {
     process.stdout.write(USAGE);
     return 0;
   }
+  // `-h` is the short spelling of the boolean `--help`; normalizing it here keeps the parser's
+  // `--`-prefixed grammar intact.
+  const normalized = argv.map(token => (token === "-h" ? "--help" : token));
   let parsed: ParsedArguments;
   try {
-    parsed = parseArguments(argv);
+    parsed = parseArguments(normalized);
   } catch (error) {
     if (error instanceof UsageError) {
       process.stderr.write(`${error.message}\n\n${USAGE}`);
@@ -323,12 +379,21 @@ async function main(argv: readonly string[]): Promise<number> {
   }
 
   try {
+    // `--help` on a subcommand prints the same usage the bare one does — a person asking for
+    // help must never pay for a compile to get it.
+    if (parsed.command !== undefined && parsed.options.help === true) {
+      process.stdout.write(USAGE);
+      return 0;
+    }
     switch (parsed.command) {
       case "build":
+        enforceCommandOptions("build", parsed.options);
         return await runBuild(parsed.options);
       case "plan":
+        enforceCommandOptions("plan", parsed.options);
         return await runPlan(parsed.options);
       case "sync":
+        enforceCommandOptions("sync", parsed.options);
         return await runSync(parsed.options);
       case undefined:
         process.stderr.write(USAGE);
@@ -343,6 +408,9 @@ async function main(argv: readonly string[]): Promise<number> {
       return 1;
     }
     process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    if (error instanceof ForguncyConfigError && error.codes.includes("config-file-not-found")) {
+      process.stderr.write(`${QUICKSTART}\n`);
+    }
     return 1;
   }
 }
@@ -355,10 +423,18 @@ async function main(argv: readonly string[]): Promise<number> {
 // missed on every `fgc-cell` invocation that did not name the absolute path — the command printed
 // nothing and exited 0, which is the failure that looks like success.
 if (process.argv[1] !== undefined) {
-  const invoked = realpathSync(process.argv[1]);
-  const self = realpathSync(fileURLToPath(import.meta.url));
-  if (invoked === self) {
-    process.exitCode = await main(process.argv.slice(2));
+  // `realpathSync` throws ENOENT when argv[1] names something that is not a file — which is
+  // exactly what happens when a test runner or a bundler imports this module in-process. That
+  // is a non-invocation, not a crash: the guard exists to skip main, and failing to resolve the
+  // comparison path is the same answer.
+  try {
+    const invoked = realpathSync(process.argv[1]);
+    const self = realpathSync(fileURLToPath(import.meta.url));
+    if (invoked === self) {
+      process.exitCode = await main(process.argv.slice(2));
+    }
+  } catch {
+    // Not an executable invocation — nothing to run.
   }
 }
 
