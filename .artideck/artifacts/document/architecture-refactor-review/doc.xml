@@ -1,0 +1,445 @@
+<doc>
+  <h1 id="WSo1JePN">架构与重构评审：先稳固当前形态</h1>
+  <p id="ft-mbUDP">基线：<code>main@1376392</code>（PR #151 合并后）。评审只读进行，未改任何代码。规模：8 个 package，源码约 <b>58.8k</b> 行、测试约 <b>56k</b> 行，源码中注释行占 <b>27%–58%</b>。</p>
+  <alert id="X6p2qcyC" type="note">
+    <p>以下结论全部来自本地代码阅读与 grep；标&quot;已核实&quot;的条目已二次抽查原文。没有任何一条在真机活字格上验证过（AGENTS.md 规则 7）。</p>
+  </alert>
+  <h2 id="FLOZ0Ad7">1. 包依赖结构（按实际 import 统计）</h2>
+  <p id="3x9Xf-cZ">箭头 = 非测试源码中的真实 import，数字为 import 语句数。<code>core</code> 是唯一的叶子；<code>cell-project</code> 是唯一的编排层。</p>
+  <mermaid id="3B3R0RBL">flowchart TB
+  subgraph orchestration[&quot;编排层&quot;]
+    CP[&quot;cell-project&lt;br/&gt;CLI: plan / build / sync&quot;]
+  end
+  subgraph pipelines[&quot;流水线层&quot;]
+    CC[&quot;cell-compiler&lt;br/&gt;Rolldown 编译 → 单元格产物&quot;]
+    MS[&quot;mcp-sync&lt;br/&gt;设计器同步执行器&quot;]
+    DH[&quot;dev-harness&lt;br/&gt;vp dev Vite 插件&quot;]
+    DR[&quot;dependency-resolver&lt;br/&gt;探针 / 锁 / 安装身份&quot;]
+  end
+  subgraph runtimeLayer[&quot;浏览器运行时&quot;]
+    RT[&quot;runtime&lt;br/&gt;facade / provider / capabilities&quot;]
+    VP[&quot;vite-plugin-fgc&lt;br/&gt;单元格虚拟模块&quot;]
+  end
+  CORE[&quot;core&lt;br/&gt;契约 · 锁 · 策略 · 配置（无依赖）&quot;]
+
+  CP --&gt;|3| CC
+  CP --&gt;|6| MS
+  CP --&gt;|3 /local| DR
+  CP --&gt;|2 /local-decisions| DH
+  CP --&gt;|4| CORE
+  MS --&gt;|11| CC
+  MS --&gt;|16| CORE
+  CC --&gt;|27| CORE
+  DR --&gt;|23| CORE
+  DH --&gt;|11| RT
+  DH --&gt;|3 /local| DR
+  DH --&gt;|1| VP
+  DH --&gt;|14| CORE
+  RT --&gt;|12 /browser, /cell-props| CORE
+  VP --&gt;|2| CORE</mermaid>
+  <h3 id="zJ8gplj6">core 的子域</h3>
+  <table id="bEVIliF0">
+    <tr>
+      <th>
+        <p>子域</p>
+      </th>
+      <th>
+        <p>模块</p>
+      </th>
+      <th>
+        <p>职责</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>架构治理</p>
+      </td>
+      <td>
+        <p><code>governance</code> <code>ownership</code> <code>platform-conflicts</code> <code>rejection</code></p>
+      </td>
+      <td>
+        <p>Spec 引用、所有权边界、平台冲突、两类拒绝</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>依赖决策</p>
+      </td>
+      <td>
+        <p><code>strategy</code> <code>selection-signals</code> <code>selection-policy</code> <code>probe-protocol</code></p>
+      </td>
+      <td>
+        <p>四种策略、信号、选择流水线、探针报告格式</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>锁文件</p>
+      </td>
+      <td>
+        <p><code>lock</code> <code>lock-freshness</code> <code>lock-migration</code></p>
+      </td>
+      <td>
+        <p><code>fgc.lock.json</code> 格式、规范化、校验、新鲜度</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>运行时边界</p>
+      </td>
+      <td>
+        <p><code>runtime-contract</code> <code>host-bridge</code> <code>extension-externals</code> <code>cell-props</code> <code>cell-code-budget</code> <code>cell-assets</code></p>
+      </td>
+      <td>
+        <p>宿主全局、扩展全局、体积预算、CSS/资源</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>项目配置</p>
+      </td>
+      <td>
+        <p><code>forguncy-config</code> <code>resolve-config</code> <code>extension-mappings-config</code> <code>portability</code> <code>cell-registry</code> <code>config-loader</code></p>
+      </td>
+      <td>
+        <p>配置加载与校验（后两者仅 node）</p>
+      </td>
+    </tr>
+  </table>
+  <h2 id="iRym6jwQ">2. 关键流程</h2>
+  <h3 id="CCwyN6iF">编译流水线（cell-compiler，按实际实现）</h3>
+  <mermaid id="_bk58S0K">flowchart LR
+  A[&quot;buildCellProject&lt;br/&gt;registry + pnpm 工作区图&quot;] --&gt; B[&quot;planCellCompile&lt;br/&gt;逐 Cell 串行&quot;]
+  B --&gt; C[&quot;scan 预扫描&lt;br/&gt;拦截解析器 + 资源分类&quot;]
+  C --&gt; D[&quot;auditWorkspaceSource&lt;br/&gt;（打包前）循环依赖即拒绝&quot;]
+  D --&gt; E[&quot;rolldown + generate(iife)&lt;br/&gt;第二次完整解析&quot;]
+  E --&gt; F[&quot;auditWorkspaceSource&lt;br/&gt;（打包后）&quot;]
+  F --&gt; G[&quot;assembleCellArtifact&lt;br/&gt;banner + props + 样式 + bundle + wrapper&quot;]
+  G --&gt; H[&quot;auditCellSource (Babel)&lt;br/&gt;+ 体积预算 + 元数据审计&quot;]
+  H --&gt; I{&quot;compiled / rejected&quot;}
+  classDef hot fill:#fde68a,stroke:#b45309,color:#111
+  class C,E,D,F hot</mermaid>
+  <p id="QJ6VrxzW">黄色节点是重复工作所在：预扫描与正式打包各解析一次源码、各读一次 CSS/资源；工作区图被索引三次；<code>collectFrontendLibraries</code> 每次编译跑三次。</p>
+  <h3 id="0WDwSC7k">本地开发与同步</h3>
+  <mermaid id="-VdSRgDp">sequenceDiagram
+  participant Dev as vp dev
+  participant DH as dev-harness 插件
+  participant RT as runtime (mock provider)
+  participant CP as cell-project CLI
+  participant MS as mcp-sync
+  participant FD as 活字格设计器
+  Dev-&gt;&gt;DH: configureServer
+  DH-&gt;&gt;DH: 读锁 → 投影到 Cell → 本地审计
+  DH--&gt;&gt;Dev: 阻断级发现则拒绝启动
+  DH-&gt;&gt;RT: mount.ts 安装 mock provider 渲染 Cell
+  CP-&gt;&gt;MS: plan / sync（内存中的 build 结果）
+  loop 每个目标 Cell
+    MS-&gt;&gt;FD: listFrontendLibraries（每目标重复）
+    MS-&gt;&gt;FD: setCells → 回读确认 → save → 检错 → 生成页面
+  end</mermaid>
+  <h2 id="kCgo9qnv">3. 发现（按优先级）</h2>
+  <h3 id="lFnVuIWU">P0：正确性与契约漂移（先修）</h3>
+  <table id="ESnH2rHg">
+    <tr>
+      <th>
+        <p>#</p>
+      </th>
+      <th>
+        <p>问题</p>
+      </th>
+      <th>
+        <p>证据</p>
+      </th>
+      <th>
+        <p>建议</p>
+      </th>
+      <th>
+        <p>改行为？</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>1</p>
+      </td>
+      <td>
+        <p><b>dev 与编译器的资源策略不一致</b>（已核实）。带普通查询的 CSS（<code>./x.css?foo</code>）编译器拒绝，dev 放行，导致本地渲染通过但编译失败。dev 只检查 <code>existsSync</code>，目录路径会报 EISDIR，而编译器会给出明确的拒绝。</p>
+      </td>
+      <td>
+        <p><code>cell-compiler/src/cell-resources.ts:351</code> vs <code>dev-harness/src/cell-assets.ts:79-125</code></p>
+      </td>
+      <td>
+        <p>在 core 增加纯函数 <code>classifyCellResource(path, query)</code>，两端只做适配</p>
+      </td>
+      <td>
+        <p>是：dev 变严</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>2</p>
+      </td>
+      <td>
+        <p><b>宿主桥守卫从未输出到产物</b>（已核实）。<code>renderHostBridgeGuard</code> 的文档写着在 Cell 入口输出，实际除了测试没有任何调用方。宿主全局缺失或 React 版本不符时的快速失败并不存在。</p>
+      </td>
+      <td>
+        <p><code>cell-compiler/src/host-bridge.ts:526</code></p>
+      </td>
+      <td>
+        <p>见下方决策 Q1</p>
+      </td>
+      <td>
+        <p>接入则是</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>3</p>
+      </td>
+      <td>
+        <p><b>两套&quot;机器相关路径&quot;规则</b>（已核实）。<code>portability.ts</code> 只匹配开头，<code>lock.ts</code> 匹配任意位置，同一字符串在配置和锁中判定不同。</p>
+      </td>
+      <td>
+        <p><code>core/src/portability.ts:59</code> vs <code>core/src/lock.ts:787-806</code></p>
+      </td>
+      <td>
+        <p>合并为 portability 中的一套模式</p>
+      </td>
+      <td>
+        <p>是：配置变严</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>4</p>
+      </td>
+      <td>
+        <p>构建 manifest 用 <code>localeCompare</code> 排序，与仓库&quot;按码元确定性排序&quot;的约定矛盾（已核实）</p>
+      </td>
+      <td>
+        <p><code>cell-project/src/build.ts:199</code></p>
+      </td>
+      <td>
+        <p>改为码元比较</p>
+      </td>
+      <td>
+        <p>非 ASCII 文件名顺序可能变</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>5</p>
+      </td>
+      <td>
+        <p>探针与编译器的 Rolldown 选项各写一份，指纹常量是第三份；探针固定了 <code>platform: &quot;browser&quot;</code>，编译器没有（等价性未验证）</p>
+      </td>
+      <td>
+        <p><code>dependency-resolver/src/probe/build.ts:183</code> vs <code>cell-compiler/src/rolldown-bundler.ts:1184</code></p>
+      </td>
+      <td>
+        <p>从同一个常量派生出两份选项和指纹</p>
+      </td>
+      <td>
+        <p>可能</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="cAxBRKnI">P1：低风险清理（不改行为，可批量做）</h3>
+  <ul id="ZlTfpgoP" type="check">
+    <li checked="false">
+      <b>去重小工具</b>：
+      <ul>
+        <li>规范化 JSON 有 4 份：<code>lock.ts:878</code>、<code>probe-protocol.ts:1023</code>、<code>probe/fingerprint.ts:44</code>、<code>install-identity.ts:216</code>。</li>
+        <li><code>compareStrings</code> 有 3 份以上，<code>isPlainObject</code>/<code>isRecord</code> 有 5 份。</li>
+        <li>&quot;从说明符取包名&quot;有 4 份：<code>core/host-bridge.ts:427</code>、<code>cell-compiler/specifier.ts:56</code>、<code>rolldown-bundler.ts:853</code>、<code>runtime/local-dev.ts:2110</code>。</li>
+        <li>做法：抽到 core 的叶子模块 <code>canonical.ts</code> / <code>guards.ts</code> / <code>specifier.ts</code>。</li>
+      </ul>
+    </li>
+    <li checked="false"><b>诊断工厂有 4 份</b>：<code>cell-compiler/diagnostics.ts:290</code>、<code>workspace-source.ts:1202</code>、<code>mcp-sync/diagnostics.ts:405</code>、<code>host-bridge.ts:636</code>。做法：在 core 加 <code>defineDiagnosticVocabulary(rules)</code>，再统一 <code>{code,path,message}</code> 和 <code>{code,subject,detail}</code> 两类基础形状。</li>
+    <li checked="false"><b>provenance 样板有 4 份</b>：runtime、mcp-sync、dev-harness、cell-compiler 各自手写 <code>*_REFERENCE</code>、<code>*_QUALIFIED_REFERENCE</code>、<code>*_CITATION_PATTERNS</code>，且没有用 core 的 <code>qualifiedDecisionReference</code>。做法：在 core 加 <code>defineDecisionProvenance()</code>。</li>
+    <li checked="false">
+      <b>cell-project 重复了 mcp-sync 已有的实现</b>：
+      <ul>
+        <li><code>cli.ts:168</code> 手抄了 7 个端口方法名，应改用 <code>FORGUNCY_SYNC_PORT_METHODS</code>（已核实）。</li>
+        <li><code>plan.ts:318</code> 自己实现了 <code>deployedStateOfRead</code>。</li>
+        <li><code>project.ts:147</code> 自己实现了 <code>findLockDecision</code>。</li>
+        <li>&quot;有 Cell 被拒绝就拒绝&quot;的守卫在 <code>plan.ts</code> 和 <code>sync.ts</code> 各写一份，并且都带 <code>as Extract</code> 强转。</li>
+      </ul>
+    </li>
+    <li checked="false">
+      <b>死代码</b>：
+      <ul>
+        <li><code>lock-migration.ts</code>（342 行）的迁移步骤是空数组，生产代码里没有调用方（已核实）。</li>
+        <li><code>resolveDependency</code> 没有调用方。</li>
+        <li><code>BundledCellModule.referencedSpecifiers</code> 只有测试读取。</li>
+        <li><code>interceptedHostBridgeModuleIds</code> 和 <code>interceptedExtensionExternalModuleIds</code> 只是转发到 core 的空包装。</li>
+      </ul>
+    </li>
+    <li checked="false"><b>re-export 链</b>：<code>facade → cell-runtime → provider</code> 转发了三层；<code>artifact.ts:535-563</code> 为&quot;既有调用方&quot;保留的 re-export 实际没有任何调用方。</li>
+    <li checked="false"><b>文本源码中的 NUL 字面量</b>：<code>probe-engine.ts:791</code> 写的是字面 NUL，git 因此把文件当成二进制，diff 和 blame 都失效。改写成 <code>&quot;\0&quot;</code> 转义后运行时字节相同。</li>
+    <li checked="false"><b>cell-project 的 host 默认值重复加入</b>：先加入再用 O(n²) 过滤去掉（<code>build.ts:242-261</code>）。这一项需要先确认标签语义（<code>host-bridge</code> 还是 <code>lock</code>）。</li>
+  </ul>
+  <h3 id="atIqkjij">P2：结构性拆分（机械搬移，churn 风险）</h3>
+  <table id="KdjFuIa_">
+    <tr>
+      <th>
+        <p>文件</p>
+      </th>
+      <th>
+        <p>行数</p>
+      </th>
+      <th>
+        <p>拆分接缝</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p><code>runtime/src/local-dev.ts</code></p>
+      </td>
+      <td>
+        <p>2484</p>
+      </td>
+      <td>
+        <p>宿主解析 444-1191 / 诊断 1770-1937 / 审计 1938-2358</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>dependency-resolver/src/install-identity.ts</code></p>
+      </td>
+      <td>
+        <p>2141</p>
+      </td>
+      <td>
+        <p>lockfile 发现 / 配置与补丁摘要 / pnpm 树 / npm 树 / 链接目标 / 工具链读取</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>lock.ts</code></p>
+      </td>
+      <td>
+        <p>1788</p>
+      </td>
+      <td>
+        <p>lock-types / lock-canonical / lock-validate</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>dev-harness/src/vite-plugin.ts</code></p>
+      </td>
+      <td>
+        <p>1770</p>
+      </td>
+      <td>
+        <p>约 640 行别名审计（461-1105）可移到 <code>alias-audit.ts</code></p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>cell-compiler/src/workspace-source.ts</code></p>
+      </td>
+      <td>
+        <p>1706</p>
+      </td>
+      <td>
+        <p>契约表格 vs 算法（索引、分类、闭包、环检测）</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p><code>cell-compiler/src/artifact.ts</code></p>
+      </td>
+      <td>
+        <p>1509</p>
+      </td>
+      <td>
+        <p>组装 / 8 个审计 / <code>compileCell</code> 编排</p>
+      </td>
+    </tr>
+  </table>
+  <h3 id="IRwc3z2y">P3：性能（先测量再动）</h3>
+  <ul id="MwfZ9177">
+    <li><b>编译器</b>：带工作区图时，每个 Cell 要做 scan 和 rolldown 两遍完整解析，工作区图要索引三遍；<code>buildCellProject</code> 逐个 Cell 串行编译。低风险的做法是用 WeakMap 缓存索引、只计算一次 frontendLibraries；改成并发编译后再按 id 排序结果。</li>
+    <li><b>探针</b>：每个根文件被解析约 4 次（<code>module-source.ts:852/862</code> 双解析，<code>node-scan</code> 和 <code>runtime-pattern-scan</code> 各遍历一次）。<code>readToolchainIdentity</code> 会哈希整棵安装树，每条 record 命令至少调用两次。</li>
+    <li><b>mcp-sync</b>：每个目标都重新调用一次 <code>listFrontendLibraries</code>，可以改为每批读一次；静态一致性检查在 executor 和 plan 中各跑一次。</li>
+    <li><b>dev-harness</b>：<code>formatHostVersionWarning()</code> 每次页面刷新都重新计算并输出到 stderr。</li>
+    <li><b>体积</b>：<code>composeProbeFingerprint</code> 不能放进 <code>/local</code> 入口，只因为它引用的常量所在文件 import 了 rolldown，导致 <code>cell-project</code> 必须加载完整的 resolver。</li>
+  </ul>
+  <h2 id="przJvsTN">4. 跨包共性问题</h2>
+  <table id="MZWHT8uz">
+    <tr>
+      <th>
+        <p>现象</p>
+      </th>
+      <th>
+        <p>量化</p>
+      </th>
+      <th>
+        <p>影响</p>
+      </th>
+    </tr>
+    <tr>
+      <td>
+        <p>公共 API 远大于实际消费面</p>
+      </td>
+      <td>
+        <p>core 424 个导出中有 273 个只有包内或测试使用；runtime 179/223、mcp-sync 197/220、cell-compiler 约 120/170、dev-harness 39/57</p>
+      </td>
+      <td>
+        <p>每次内部改动都像是破坏性变更，稳固形态的最大阻力</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>注释密度</p>
+      </td>
+      <td>
+        <p>dev-harness 58%、mcp-sync 46%、cell-compiler 45%、resolver 45%</p>
+      </td>
+      <td>
+        <p>大量 Spec 推理写在代码里，与 Issue 双写，会逐渐过时</p>
+      </td>
+    </tr>
+    <tr>
+      <td>
+        <p>工具链门禁偏松</p>
+      </td>
+      <td>
+        <p><code>check.fmt: false</code>，<code>lint.typeAware: false</code></p>
+      </td>
+      <td>
+        <p>没有统一格式，类型感知 lint 规则（如 floating promise）没有生效</p>
+      </td>
+    </tr>
+  </table>
+  <h2 id="mwsnUibX">5. 需要你决定</h2>
+  <ol id="e7Q-qWGU">
+    <li>宿主桥守卫：<ask id="host-bridge-guard" recommend="wire"><option value="wire">接入产物（改变产物字节与体积预算，需重录证据）</option><option value="delete">删除函数并修正文档</option><option value="defer">保留，记 Issue 待真机验证</option></ask></li>
+    <li>公共 API 收敛方式：<ask id="api-surface" recommend="internal-subpath"><option value="internal-subpath">测试专用导出移到 ./internal 子路径，根入口只留被消费的</option><option value="jsdoc-internal">只加 @internal 标注，不动导出</option><option value="leave">暂不处理</option></ask></li>
+    <li>注释密度：<ask id="comment-policy" recommend="move-to-issue"><option value="move-to-issue">拆分模块时把 Spec 推理移回对应 Issue，代码保留一行引用</option><option value="leave">保持现状</option></ask></li>
+    <li>是否开启 <code>vp fmt</code> 与 type-aware lint：<ask id="toolchain-gates" recommend="lint-first"><option value="lint-first">先开 typeAware lint，fmt 单独一个全量格式化 PR</option><option value="both">一起开</option><option value="none">不开</option></ask></li>
+  </ol>
+  <h2 id="B3C4gfRj">6. 建议落地顺序（每项一个 Issue + PR）</h2>
+  <steps id="kKZts_bS">
+    <step id="s_ug2ukpk2" title="P0 契约漂移修复">
+      <p>资源策略统一到 core（#1）、路径规则合并（#3）、manifest 排序（#4）。每项附回归测试，锁定 dev 与编译器给出同一答案。</p>
+    </step>
+    <step id="s_fcfyf80i" title="core 叶子工具抽取">
+      <p>canonical / guards / specifier / diagnostic vocabulary / provenance helper。纯搬移，以现有字节级测试为护栏。</p>
+    </step>
+    <step id="s_wqj3b36m" title="cell-project 去重与死代码清理">
+      <p>复用 mcp-sync 导出；删除 lock-migration、resolveDependency 以及空包装；修复 NUL 字面量。</p>
+    </step>
+    <step id="s_uyoq3me2" title="公共 API 收敛">
+      <p>按 Q2 的结论执行；先把 core 的 <code>index.ts</code> 改为 <code>export *</code>，再逐包裁剪。</p>
+    </step>
+    <step id="s_sxl184y2" title="大模块拆分">
+      <p>local-dev、install-identity、lock、vite-plugin、workspace-source、artifact，一个文件一个 PR，降低评审负担。</p>
+    </step>
+    <step id="s_ofbtvpi7" title="性能（先基准）">
+      <p>给 buildCellProject 和 probe 加耗时基准，再做缓存、单次解析、并发编译。</p>
+    </step>
+  </steps>
+</doc>
+
