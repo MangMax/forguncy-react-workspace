@@ -100,7 +100,7 @@ function record(step, channel, value) {
 // Step 0 [SRC]: re-read the load-bearing lines off the served plugin resource
 // ---------------------------------------------------------------------------
 
-const init = await connect();
+await connect();
 const gen0 = await designer(`return await api.app.generateProject({});`);
 const pluginUrl = `${gen0.url}/Plugins/96205a31-0c2e-4b98-9ce5-6555088e6cbd/Resources/ReactCellTypeCellType.js`;
 const pluginSource = await (await fetch(pluginUrl)).text();

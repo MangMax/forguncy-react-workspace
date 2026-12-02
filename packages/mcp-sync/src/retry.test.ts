@@ -33,6 +33,7 @@ import { describe, expect, it } from "vitest";
 import { CELL_ARTIFACT_BANNER, frontendLibraryReference } from "@forguncy-react-workspace/cell-compiler";
 import type { CompileCellResult } from "@forguncy-react-workspace/cell-compiler";
 import { createCellRegistry } from "@forguncy-react-workspace/core";
+import type { NormalizedCellBindings } from "@forguncy-react-workspace/core";
 
 import {
   confirmCellWriteOutcome,
@@ -43,6 +44,8 @@ import {
   SyncBatchTransportError,
 } from "./executor.ts";
 import type { ExecuteCellSyncOptions } from "./executor.ts";
+import { bindingWriteInstructions } from "./bindings-sync.ts";
+import { stampSyncMarker } from "./fingerprint.ts";
 import { isSyncTransportError, SyncTransportError } from "./sync-failure.ts";
 import type {
   ForguncySyncPort,
@@ -123,6 +126,8 @@ interface StatefulPortState {
    * the first target's Cell").
    */
   deployed: ReadCellSourceResult;
+  /** Seed any target's Cell directly, for scenarios that start mid-state (batches seed per Cell). */
+  readonly seedCell: (pageName: string, cell: string, value: ReadCellSourceResult) => void;
   unsaved: boolean;
   errors: number;
   runtime: GeneratedPage;
@@ -153,6 +158,10 @@ function statefulPort(initial: { readonly deployed?: ReadCellSourceResult } = {}
     },
     set deployed(value: ReadCellSourceResult) {
       cells.set(cellKey(TARGET.pageName, TARGET.cell), value);
+    },
+    /** Seed one batch target's Cell directly, for scenarios that start mid-state. */
+    seedCell(pageName: string, cell: string, value: ReadCellSourceResult): void {
+      cells.set(cellKey(pageName, cell), value);
     },
     unsaved: false,
     errors: 0,
@@ -188,11 +197,30 @@ function statefulPort(initial: { readonly deployed?: ReadCellSourceResult } = {}
       const [cell] = request.cells;
       // The product's effect, applied before a post-write failure is raised: this is what
       // "the write landed but the caller did not learn it" means.
+      // The product's effect, in the shape the read-back reports it: the sync-owned fields land
+      // as the cell's own props, and any declared binding values land in the host-binding props
+      // the drift comparison reads. A harness that dropped the bindings could never reproduce
+      // the bindings-managed confirmation, which is exactly the case the regression test below
+      // exists for.
+      // The takeover the transport applies (#179), modelled at the port boundary: declared
+      // fields land from the declaration's wire value, pass-through fields keep whatever the
+      // cell already held. Without this the harness could never reproduce a bindings-managed
+      // confirmation, which is exactly the case the regression test below exists for.
+      const existing = cells.get(cellKey(request.pageName, cell.cell));
+      const readBackProps: Record<string, unknown> = existing?.kind === "react-cell" ? { ...existing.bindingProps } : {};
+      const instructions = bindingWriteInstructions(cell.bindings, readBackProps, request.pageName, {
+        clearEventBodies: cell.clearEventBodies === true,
+      });
+      const bindingProps: Record<string, unknown> = { ...readBackProps };
+      for (const instruction of instructions) {
+        if (instruction.value === undefined) delete bindingProps[instruction.field];
+        else bindingProps[instruction.field] = instruction.value;
+      }
       cells.set(cellKey(request.pageName, cell.cell), {
         kind: "react-cell",
         code: cell.cellTypeProps.code,
         frontendLibraries: cell.cellTypeProps.frontendLibraries,
-        bindingProps: {},
+        bindingProps,
       });
       state.unsaved = true;
       if (state.faults.setCellsFailure === "after") throw new Error("transport refused setCells after it landed");
@@ -504,6 +532,23 @@ describe("failure before the write", () => {
     // One attempt, not a retry loop: recovery is the caller's decision.
     expect(state.setCellsAttempts).toBe(1);
   });
+
+  it("reports the extension-metadata verification as run when the target read then fails", async () => {
+    // The ordering regression: `verify-extension-metadata` was recorded only *after* the plan,
+    // so a `readCellSource` failure carried a step snapshot saying the listing never ran — when
+    // the designer had in fact been asked, and answered. The step snapshot is the failure's own
+    // account of what happened, and "we asked" is the truth it has to carry.
+    const { port, state } = statefulPort();
+    state.faults.readThrow = true;
+
+    const failure = await failureOf(executeCellSync(runOptions(port)));
+
+    expect(failure.stage).toBe("read-target-state");
+    const verifyStep = failure.steps.find(step => step.stepId === "verify-extension-metadata");
+    expect(verifyStep?.status).toBe("ran");
+    const readStep = failure.steps.find(step => step.stepId === "read-target-state");
+    expect(readStep?.status).not.toBe("ran");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -564,6 +609,49 @@ describe("an uncertain setCells outcome", () => {
     expect(retry.status).toBe("written");
     expect(state.setCellsAttempts).toBe(2);
     expect(setCellsCalls(state)).toHaveLength(2);
+  });
+});
+
+describe("confirming a bindings-managed write", () => {
+  const BINDINGS = {
+    declaredFields: ["properties"],
+    properties: [{ propertyName: "title", propertyValue: "hello" }],
+  } as NormalizedCellBindings;
+
+  it("confirms a landed write as written, not previous-generation — the missing `bindings` regression", async () => {
+    // The exact failure: `confirmCellWriteOutcome` classified without the declaration, so the
+    // v2 marker's `bindings` hash mismatched the fingerprint of "nothing declared" and the
+    // landed write read as `previous-generation`/`not-written` — a caller would then retry
+    // needlessly, or worse, report the write as lost.
+    const artifact = generated();
+    const { port, state } = statefulPort();
+    state.faults.setCellsFailure = "after";
+
+    const failure = await failureOf(executeCellSync(runOptions(port, { artifact, bindings: BINDINGS })));
+    expect(failure.mutation.state).toBe("unknown-write-state");
+    // The write landed, bindings and all.
+    expect(state.deployed).toMatchObject({ kind: "react-cell", bindingProps: { properties: [{ propertyName: "title", propertyValue: "hello" }] } });
+
+    const confirmation = await confirmCellWriteOutcome({ port, target: TARGET, artifact, bindings: BINDINGS });
+
+    expect(confirmation.mutation).toMatchObject({ state: "written", evidence: "read-back-identical" });
+    expect(confirmation.divergence.kind).toBe("identical");
+  });
+
+  it("reports the same landed write as not-written when the declaration is not threaded", async () => {
+    // The pin for why `bindings` is a required part of the confirmation input: without it the
+    // binding axis cannot be compared, and a *landed* v2 write misclassifies. A caller that
+    // omits the declaration gets the wrong answer by construction — so the field exists and
+    // this test records what omitting it costs.
+    const artifact = generated();
+    const { port: failingPort, state: failingState } = statefulPort();
+    failingState.faults.setCellsFailure = "after";
+
+    await failureOf(executeCellSync(runOptions(failingPort, { artifact, bindings: BINDINGS })));
+
+    const confirmation = await confirmCellWriteOutcome({ port: failingPort, target: TARGET, artifact });
+    expect(confirmation.divergence.kind).not.toBe("identical");
+    expect(confirmation.mutation.state).toBe("not-written");
   });
 });
 
@@ -724,6 +812,34 @@ describe("a batch with a failure in the middle", () => {
     expect(batchError.report.mutatedTargets.map(target => target.cell)).toEqual(["A1", "B1"]);
     expect(batchError.report.failures[0]?.target.cell).toBe("B1");
     expect(batchError.message).toContain("confirmed written");
+  });
+
+  it("does not report an unchanged target as mutated when the validation half throws — the read-back-identical regression", async () => {
+    // The exact failure: on the `unchanged` path the mutation state is `written` with evidence
+    // `read-back-identical` — a read, not a write this batch performed. When a later step
+    // (here generation) threw, the batch read only the state and pushed the untouched target
+    // into `mutatedTargets`, reporting a mutation that never happened.
+    const artifact = generated();
+    const { port, state } = statefulPort();
+    // The batch's first target already holds this exact artifact, so its run takes the
+    // `unchanged` path — no write — and then fails inside the validation half.
+    state.seedCell("销售订单", "A1", {
+      kind: "react-cell",
+      code: stampSyncMarker(artifact),
+      frontendLibraries: [],
+      bindingProps: {},
+    });
+    state.faults.generateThrowAtCall = 1;
+
+    const report = await executeCellSyncBatch(registryOf(), batchPlans(port), {
+      onTransportFailure: "stop",
+    });
+
+    expect(report.failures).toHaveLength(1);
+    expect(report.failures[0]?.mutation).toMatchObject({ state: "written", evidence: "read-back-identical" });
+    // Nothing was written and nothing was saved: the target is not a mutation this batch made.
+    expect(report.mutatedTargets).toEqual([]);
+    expect(state.setCellsAttempts).toBe(0);
   });
 
   it("honours `onFailedRun: stop` while defaulting to continuing", async () => {

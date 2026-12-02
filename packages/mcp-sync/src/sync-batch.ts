@@ -278,7 +278,13 @@ export async function executeCellSyncBatch(
       if (!isSyncTransportError(error)) throw error;
       failures.push(error);
       outcomes.push({ ...ref, kind: "transport-failure", error });
-      if (error.mutation.state === "written") mutatedTargets.push(ref.target);
+      // `written` alone is not evidence this attempt changed anything: on the `unchanged` path
+      // the mutation state is `read-back-identical` — a read, not a write — and a later validation
+      // step failing must not retroactively push the untouched target into the mutated set. Only
+      // this run's own acknowledged write, or a save it persisted, is a mutation it performed.
+      if ((error.mutation.state === "written" && error.mutation.evidence === "write-acknowledged") || error.projectSave === "persisted") {
+        mutatedTargets.push(ref.target);
+      }
       if (error.mutation.state === "unknown-write-state") uncertainTargets.push(ref.target);
       if (onTransportFailure === "stop") {
         stoppedAt = { index, cellId: ref.cellId, reason: "transport-failure" };

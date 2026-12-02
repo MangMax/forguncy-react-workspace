@@ -552,8 +552,61 @@ describe("reading results that must not be guessed", () => {
     const saved = recorder(() => ok({ saved: true, containsUnsavedChanges: false }));
     expect(await createDesignerSyncPort({ callTool: saved.callTool }).saveProject()).toEqual({ saved: true });
 
-    const declined = recorder(() => ok({ containsUnsavedChanges: true }));
+    const declined = recorder(() => ok({ saved: false, containsUnsavedChanges: true }));
     expect(await createDesignerSyncPort({ callTool: declined.callTool }).saveProject()).toEqual({ saved: false });
+  });
+
+  it("refuses a save answer without a boolean `saved` rather than reading it as declined", async () => {
+    // The same fail-open the save-status gate already refuses: `saved === true` would turn a
+    // missing, renamed or truncated field into `false` — a persisted write reported as declined,
+    // or a malformed answer read as an answer at all. Absence is not evidence of either outcome.
+    const missing = recorder(() => ok({ containsUnsavedChanges: true }));
+    await expect(createDesignerSyncPort({ callTool: missing.callTool }).saveProject()).rejects.toThrow(/boolean `saved`/);
+
+    const wrongType = recorder(() => ok({ saved: "true" }));
+    await expect(createDesignerSyncPort({ callTool: wrongType.callTool }).saveProject()).rejects.toThrow(/boolean `saved`/);
+  });
+
+  it("surfaces a JSON-RPC error envelope's code and message instead of reporting empty text", async () => {
+    // A JSON-RPC refusal carries no `content` at all — the failure reads "carried no text" when
+    // the envelope is not checked first, which hides the real diagnosis exactly when it is needed.
+    const refusal = recorder(() => ({ jsonrpc: "2.0", error: { code: -32603, message: "designer exploded" }, id: 1 }));
+    const port = createDesignerSyncPort({ callTool: refusal.callTool });
+
+    await expect(port.listFrontendLibraries({})).rejects.toThrow(/-32603/);
+    await expect(port.listFrontendLibraries({})).rejects.toThrow(/designer exploded/);
+  });
+
+  it("rejects a failed-status write answer rather than acknowledging it", async () => {
+    // The silent-failure direction: `setCells` answers inside the same `{ status, result }`
+    // wrapper as every other operation, and a call that *succeeds as a call* can still report
+    // the write did not happen. Treating that envelope as an acknowledgement is the phantom
+    // write this guards against.
+    const calls: { code: string }[] = [];
+    const callTool: DesignerCallTool = async (_name, args) => {
+      calls.push({ code: args.code });
+      if (args.code.includes("api.page.getCells")) {
+        return ok({ pageName: "P", cells: [] });
+      }
+      return {
+        result: {
+          isError: false,
+          content: [{ type: "text", text: JSON.stringify({ status: "error", message: "setCells declined" }) }],
+        },
+      };
+    };
+    const port = createDesignerSyncPort({ callTool });
+
+    await expect(
+      port.setCells(
+        issueSetCellsRequest({
+          pageName: "P",
+          cells: [{ cell: "A1", cellType: "ReactCellTypeCellType", cellTypeProps: { code: "x", frontendLibraries: [] } }],
+        }),
+      ),
+    ).rejects.toThrow(/error/);
+    // The write was attempted, so the failure is real rather than a refused read.
+    expect(calls.some(call => call.code.includes("api.page.setCells"))).toBe(true);
   });
 
   it("reports dirtiness only when the product says so", async () => {
