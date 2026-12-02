@@ -163,6 +163,101 @@ describe("binding drift classification", () => {
   });
 });
 
+describe("the v1 -> v2 binding takeover", () => {
+  it("does not skip a v1 cell when the config newly declares bindings — Bug A regression", () => {
+    // The exact failure: a cell deployed before the bindings hash existed has no `bindings` key,
+    // so the old code treated the binding axis as vacuously matched. Adding `bindings` to the
+    // config without touching the code then classified `identical` and the sync skipped — the
+    // bindings never reached the designer.
+    const artifact = generated();
+    const bindings = declared();
+    const v1Stamped = stampSyncMarker(artifact); // v1: no bindings hash
+    const state: DeployedCellState = {
+      kind: "read",
+      code: v1Stamped,
+      frontendLibraries: [],
+      declaredBindings: {},
+    };
+    const divergence = classifyCellDivergence(state, artifact, { bindings, pageName: "P" });
+    expect(divergence.kind).toBe("previous-generation");
+    expect(resolveCellWriteAction(divergence)).toBe("write");
+  });
+
+  it("still skips a v1 cell when nothing declares bindings", () => {
+    // The backward-compat the vacuous rule exists for: a project that never declared bindings
+    // must not rewrite every pre-#179 cell. `undefined` and a fieldless declaration both assert
+    // nothing about the binding axis.
+    const artifact = generated();
+    const v1Stamped = stampSyncMarker(artifact);
+    const state: DeployedCellState = { kind: "read", code: v1Stamped, frontendLibraries: [], declaredBindings: {} };
+    expect(classifyCellDivergence(state, artifact, { pageName: "P" }).kind).toBe("identical");
+    const empty = { declaredFields: [] } as NormalizedCellBindings;
+    expect(classifyCellDivergence(state, artifact, { bindings: empty, pageName: "P" }).kind).toBe("identical");
+  });
+});
+
+describe("repo-side binding edits on a synced v2 cell", () => {
+  it("classifies a repo-side declaration update as previous-generation, not binding-drifted — Bug B regression", () => {
+    // The exact failure: the cell still holds what the last sync wrote, but the repository
+    // declaration moved on. Comparing the *new* declaration directly against the read-back
+    // reported designer drift and refused the sync; comparing the read-back against the
+    // marker's hash first shows the designer never touched it.
+    const artifact = generated();
+    const written = declared();
+    const stamped = stampSyncMarker(artifact, written, "P");
+    const state = matchingRead(stamped);
+    // The repository edits its own declaration — the cell is untouched.
+    const updated = declared({ properties: [{ propertyName: "title", propertyValue: "changed in repo" }] });
+    const divergence = classifyCellDivergence(state, artifact, { bindings: updated, pageName: "P" });
+    expect(divergence.kind).toBe("previous-generation");
+    expect(resolveCellWriteAction(divergence)).toBe("write");
+  });
+
+  it("still classifies a real designer edit as binding-drifted on an updated declaration", () => {
+    // The read-back matches neither the marker nor the current declaration: the designer edited
+    // the field after the sync wrote it, and a repo-side edit does not launder that.
+    const artifact = generated();
+    const written = declared();
+    const stamped = stampSyncMarker(artifact, written, "P");
+    const state = matchingRead(stamped, { properties: [{ propertyName: "title", propertyValue: "EDITED IN DESIGNER" }] });
+    const updated = declared({ properties: [{ propertyName: "title", propertyValue: "changed in repo" }] });
+    const divergence = classifyCellDivergence(state, artifact, { bindings: updated, pageName: "P" });
+    expect(divergence.kind).toBe("binding-drifted");
+    expect(divergence.bindingDrift.map(entry => entry.field)).toEqual(["properties"]);
+  });
+
+  it("matches the marker across the platform's own rewrites — qualified formulas and comma-space libraries", () => {
+    // The hash equality must survive the round-trip or every real cell would read as edited:
+    // the platform qualifies `=A1` to `='P'!A1` and writes libraries in comma-space form, and
+    // neither is designer drift.
+    const artifact = generated();
+    const written = declared({
+      declaredFields: ["properties", "libraries"],
+      properties: [{ propertyName: "amount", propertyValue: "=A1" }],
+      libraries: "AntDesign,ECharts",
+    } as Partial<NormalizedCellBindings>);
+    const stamped = stampSyncMarker(artifact, written, "P");
+    const state: DeployedCellState = {
+      kind: "read",
+      code: stamped,
+      frontendLibraries: [],
+      declaredBindings: {
+        properties: [{ propertyName: "amount", propertyValue: "='P'!A1" }],
+        libraries: "AntDesign, ECharts",
+      },
+    };
+    const divergence = classifyCellDivergence(state, artifact, { bindings: written, pageName: "P" });
+    expect(divergence.kind).toBe("identical");
+    // And the same read-back against a repo-side edit is the upgrade, not drift.
+    const updated = declared({
+      declaredFields: ["properties", "libraries"],
+      properties: [{ propertyName: "amount", propertyValue: "=B2" }],
+      libraries: "AntDesign,ECharts",
+    } as Partial<NormalizedCellBindings>);
+    expect(classifyCellDivergence(state, artifact, { bindings: updated, pageName: "P" }).kind).toBe("previous-generation");
+  });
+});
+
 describe("the restore policies", () => {
   function driftedDivergence() {
     const artifact = generated();

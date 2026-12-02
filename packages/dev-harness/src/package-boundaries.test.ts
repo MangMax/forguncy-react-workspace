@@ -318,6 +318,7 @@ const PINNED_SURFACE: Readonly<Record<(typeof SURFACE_PACKAGES)[number], PinnedS
       "cellBundlerOutputOptions",
       "cellResourceQueryRefusal",
       "cellSourceValidationVisitsAstKey",
+      "cellStaticAssetMediaType",
       "cellUnsupportedAssetRefusal",
       "cellUserScopeBinding",
       "checksForLevel",

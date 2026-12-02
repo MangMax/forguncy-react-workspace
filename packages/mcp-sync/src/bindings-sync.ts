@@ -303,12 +303,15 @@ function normalizeFormulaForCompare(formula: string, pageName: string): string {
     bare = `=${bare.slice(qualifiedBare.length)}`;
   }
 
-  // If what remains is a simple cell reference, the canonical form is the qualified one — so a
-  // declaration written bare and a read-back already qualified both arrive here. A non-reference
-  // is returned as it was passed in (unstripped), because stripping a qualifier off a compound
-  // formula would invent a meaning the platform did not.
+  // The canonical form of a simple cell reference is the **bare** one. Reducing to the bare form
+  // rather than the qualified one is what makes the form independent of the page name: the
+  // bindings fingerprint (which hashes this canonical form) must be comparable against a read-back
+  // without re-deriving which page qualified it, and the drift comparison loses nothing — both
+  // sides still collapse to the same canonical form, which is all the equality check needs. A
+  // compound formula is not a bare reference and is returned as passed in, because stripping a
+  // qualifier off it would invent a meaning the platform did not.
   if (/^=\$?[A-Za-z]{1,3}\$?\d+$/.test(bare)) {
-    return `='${pageName}'!${bare.slice(1)}`;
+    return bare;
   }
   return formula;
 }
@@ -363,6 +366,26 @@ export function diffDeclaredBindings(
     }
   }
   return drift;
+}
+
+/**
+ * One binding field's value in the exact canonical form the fingerprint hashes and the drift
+ * comparison reduces to.
+ *
+ * Extracted so the two consumers cannot disagree: {@link diffDeclaredBindings} compares with it,
+ * and `fingerprintDeclaredReadBack`/`fingerprintDeclaredBindings` hash it. The reductions are the
+ * measured comparison-time ones, in order — empty-form collapse, `eventHandler` body strip, then
+ * the field normalization (`properties` formula, `libraries` whitespace). Applying them at hash
+ * time rather than only at compare time is what lets a read-back hash equal the marker's hash on
+ * an untouched cell at all: the read-back carries the platform's rewrite (`='P'!A1`, comma-space
+ * libraries, the designer's command bodies), and without this reduction the hash would encode the
+ * round-trip rather than the declaration.
+ */
+export function bindingCompareCanonicalValue(field: CellBindingFieldName, value: unknown, pageName: string): unknown {
+  const collapsed = collapseToEmptyForm(field, value);
+  const stripped = stripEventHandlerBodiesForCompare(field, collapsed);
+  if (field === "properties") return normalizePropertiesForCompare(stripped, pageName);
+  return normalizedForCompare(field, stripped);
 }
 
 /**
@@ -492,11 +515,16 @@ export interface BindingWriteInstruction {
  * `bindings` is the Cell's declaration (possibly `undefined` = the all-pass-through default).
  * `readBackProps` is the cell's current `cellTypeProps` — required because pass-through fields
  * and the `eventHandlers` bodies both read from it. `clearEventBodies` is `--restore-all`.
+ *
+ * The page name is part of the signature — callers know it and a write instruction may need it —
+ * but the write carrier itself never does: formula qualification is a *comparison* concern
+ * (`bindingCompareCanonicalValue`), and the written value stays in its declared form because the
+ * platform performs the qualification. The parameter is therefore intentionally unused.
  */
 export function bindingWriteInstructions(
   bindings: NormalizedCellBindings | undefined,
   readBackProps: Record<string, unknown>,
-  pageName: string,
+  _pageName: string,
   options: { readonly clearEventBodies: boolean },
 ): readonly BindingWriteInstruction[] {
   const instructions: BindingWriteInstruction[] = [];

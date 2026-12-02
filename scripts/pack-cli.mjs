@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -10,10 +11,11 @@ const version = process.argv[2];
 if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version ?? "")) {
   throw new Error("Usage: node scripts/pack-cli.mjs <version> [output-directory]");
 }
-const output = resolve(process.argv[3] ?? ".fgc/release");
+// The default output is repository-relative — the README documents `.fgc/release` as a project
+// location — while an explicit directory is the caller's and resolves against their cwd.
+const output = process.argv[3] ? resolve(process.argv[3]) : resolve(repository, ".fgc/release");
 const packageRoot = join(repository, "packages");
 const stages = new Map();
-const dependencies = {};
 
 for (const entry of await readdir(packageRoot, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
@@ -26,24 +28,138 @@ for (const entry of await readdir(packageRoot, { withFileTypes: true })) {
   const manifest = JSON.parse(content);
   stages.set(manifest.name, { name: entry.name, root, manifest });
 }
-for (const stage of stages.values()) {
-  for (const [name, range] of Object.entries(stage.manifest.dependencies ?? {})) {
-    if (stages.has(name)) continue;
-    if (dependencies[name] && dependencies[name] !== range) {
-      throw new Error(`Conflicting release dependency ranges for ${name}`);
-    }
-    dependencies[name] = range;
+
+// ---------------------------------------------------------------------------
+// Reachability: the tarball ships exactly the modules `cell-project/src/cli.ts`
+// can import, and depends on exactly the external packages those imports name.
+// Sweeping every workspace package pulled the dev server's whole module graph
+// (vite, the SWC plugin, react, react-dom) into a CLI that never loads them.
+// ---------------------------------------------------------------------------
+
+/** The workspace package a bare specifier names, or null when it is external. */
+function workspacePackageOf(specifier) {
+  if (!specifier.startsWith("@forguncy-react-workspace/")) return null;
+  // `@forguncy-react-workspace` IS the scope — the package name is the second segment, so a
+  // bare import splits as ["@forguncy-react-workspace", "<name>", ...subpath].
+  return `@forguncy-react-workspace/${specifier.split("/")[1]}`;
+}
+
+/** The npm package name a bare external specifier belongs to (scoped or unscoped). */
+function externalPackageName(specifier) {
+  const parts = specifier.split("/");
+  return specifier.startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0];
+}
+
+/** Resolve a workspace package specifier to a source file through the package's own exports. */
+function resolveWorkspaceSpecifier(specifier) {
+  const packageName = workspacePackageOf(specifier);
+  if (packageName === null) return null;
+  const stage = stages.get(packageName);
+  if (!stage) return null;
+  const subpath = specifier.slice(packageName.length);
+  const key = subpath === "" ? "." : `.${subpath}`;
+  const target = stage.manifest.exports?.[key];
+  if (typeof target !== "string") {
+    throw new Error(`Unknown workspace export ${specifier}: ${packageName} has no exports["${key}"].`);
   }
+  return join(stage.root, target);
+}
+
+/** Resolve a relative import against the importing file, trying the source extensions. */
+function resolveRelativeSpecifier(specifier, fromFile) {
+  const base = resolve(dirname(fromFile), specifier);
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx")]) {
+    if (existsSync(candidate) && /\.tsx?$/.test(candidate)) return candidate;
+  }
+  return /\.tsx?$/.test(base) ? base : null;
+}
+
+/**
+ * The literal module specifiers one source file statically or dynamically imports.
+ *
+ * Type-only imports are skipped: they erase in the emit, so tracing them would ship files — and
+ * external dependencies — the runtime never loads. Dynamic imports with a computed specifier
+ * (the CLI's `--port` module, the project's config file) are caller input, not module graph.
+ */
+function literalSpecifiersOf(file, sourceText) {
+  const source = ts.createSourceFile(file, sourceText, ts.ScriptTarget.ES2024, true, ts.ScriptKind.TSX);
+  const specifiers = [];
+  const visit = node => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      const typeOnly = ts.isImportDeclaration(node) && node.importClause?.isTypeOnly === true;
+      if (!typeOnly) specifiers.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return specifiers;
+}
+
+const ENTRYPOINT = join(packageRoot, "cell-project", "src", "cli.ts");
+
+/** Walk the graph; returns { files: Map<absolutePath, sourceText>, externals: Map<npmName, range> }. */
+async function traceReachable() {
+  const files = new Map();
+  const externals = new Map();
+  const queue = [ENTRYPOINT];
+
+  while (queue.length > 0) {
+    const file = queue.shift();
+    const key = resolve(file);
+    if (files.has(key)) continue;
+    if (!existsSync(key)) {
+      throw new Error(`Cannot resolve an import of the CLI graph: ${key} does not exist.`);
+    }
+    const text = await readFile(key, "utf8");
+    files.set(key, text);
+
+    // The manifest of the workspace package this file belongs to — external version ranges are
+    // read from the importer's own package, which is the declaration npm would check.
+    const owner = [...stages.values()].find(stage => key.startsWith(stage.root + sep));
+    for (const specifier of literalSpecifiersOf(key, text)) {
+      if (specifier.startsWith("node:")) continue;
+      if (specifier.startsWith(".")) {
+        const resolved = resolveRelativeSpecifier(specifier, key);
+        if (resolved !== null) queue.push(resolved);
+        continue;
+      }
+      const workspaceFile = resolveWorkspaceSpecifier(specifier);
+      if (workspaceFile !== null) {
+        queue.push(workspaceFile);
+        continue;
+      }
+      const npmName = externalPackageName(specifier);
+      const range = owner?.manifest.dependencies?.[npmName];
+      if (range === undefined) {
+        throw new Error(
+          `${specifier} is imported by ${relative(repository, key)} but ${npmName} is not a dependency of ${owner?.manifest.name ?? "its package"}.`,
+        );
+      }
+      if (externals.has(npmName) && externals.get(npmName) !== range) {
+        throw new Error(`Conflicting release dependency ranges for ${npmName}`);
+      }
+      externals.set(npmName, range);
+    }
+  }
+  return { files, externals };
 }
 
 function publishedSpecifier(specifier, from) {
   if (specifier.startsWith(".")) return specifier.replace(/\.tsx?$/, ".js");
-  const [scope, pkg, ...subpath] = specifier.split("/");
-  const stage = stages.get(`${scope}/${pkg}`);
-  if (!stage) return specifier;
-  const target = stage.manifest.exports[subpath.length ? `./${subpath.join("/")}` : "."];
-  if (typeof target !== "string") throw new Error(`Unknown workspace export ${specifier} from ${from}`);
-  const address = relative(dirname(from), join(stage.name, target)).split(sep).join("/");
+  const workspaceFile = resolveWorkspaceSpecifier(specifier);
+  if (workspaceFile === null) return specifier;
+  // The staged layout mirrors packages/<name>/src/..., so the published specifier is the
+  // workspace file's path relative to the importing file's staged location.
+  const packageRelative = relative(packageRoot, workspaceFile).split(sep).join("/");
+  const stagedTarget = packageRelative.replace(/\.tsx?$/, ".js");
+  const address = relative(dirname(from), stagedTarget).split(sep).join("/");
   return (address.startsWith(".") ? address : `./${address}`).replace(/\.tsx?$/, ".js");
 }
 
@@ -66,19 +182,19 @@ function rewriteSpecifiers(from) {
   };
 }
 
-async function emitSources(source, target, prefix) {
-  await mkdir(target, { recursive: true });
-  for (const entry of await readdir(source, { withFileTypes: true })) {
-    const from = join(source, entry.name);
-    if (entry.isDirectory()) {
-      if (!entry.name.startsWith("__")) await emitSources(from, join(target, entry.name), join(prefix, entry.name));
-      continue;
-    }
-    if (!/\.tsx?$/.test(entry.name) || /\.(test|spec|d)\.tsx?$/.test(entry.name)) continue;
-    const result = ts.transpileModule(await readFile(from, "utf8"), {
-      fileName: from,
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2024 },
-      transformers: { before: [rewriteSpecifiers(join(prefix, entry.name))] },
+const { files, externals } = await traceReachable();
+const dependencies = Object.fromEntries([...externals.entries()].sort(([left], [right]) => left.localeCompare(right)));
+
+const tempRoot = resolve(tmpdir());
+const staging = await mkdtemp(join(tempRoot, "fgc-cli-release-"));
+try {
+  for (const [file, text] of files) {
+    const packageRelative = relative(packageRoot, file);
+    const stagedName = packageRelative.replace(/\.tsx?$/, ".js");
+    const result = ts.transpileModule(text, {
+      fileName: file,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2024, jsx: ts.JsxEmit.ReactJSX },
+      transformers: { before: [rewriteSpecifiers(packageRelative)] },
       reportDiagnostics: true,
     });
     const errors = result.diagnostics?.filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error);
@@ -87,16 +203,9 @@ async function emitSources(source, target, prefix) {
         getCurrentDirectory: () => repository, getCanonicalFileName: name => name, getNewLine: () => "\n",
       }));
     }
-    await writeFile(join(target, entry.name.replace(/\.tsx?$/, ".js")), result.outputText);
-  }
-}
-
-const tempRoot = resolve(tmpdir());
-const staging = await mkdtemp(join(tempRoot, "fgc-cli-release-"));
-try {
-  for (const stage of stages.values()) {
-    const prefix = join(stage.name, "src");
-    await emitSources(join(stage.root, "src"), join(staging, prefix), prefix);
+    const target = join(staging, stagedName);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, result.outputText);
   }
   await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
   await readFile(join(staging, "skills", "using-forguncy-react", "SKILL.md"));
@@ -110,13 +219,17 @@ try {
   }, null, 2) + "\n");
   await mkdir(output, { recursive: true });
   const npmEntry = process.env.npm_execpath;
-  const npmScript = npmEntry && basename(npmEntry) === "npm-cli.js"
-    ? npmEntry
-    : process.platform === "win32"
-      ? join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js")
-      : undefined;
+  let npmScript = npmEntry && basename(npmEntry) === "npm-cli.js" ? npmEntry : undefined;
+  if (!npmScript && process.platform === "win32") {
+    const candidate = join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+    // Node distributions do not all lay npm out the same way; a missing script is not a fatal
+    // discovery, it just means npm has to come off the PATH like everywhere else.
+    if (existsSync(candidate)) npmScript = candidate;
+  }
+  if (npmScript && !existsSync(npmScript)) npmScript = undefined;
   const args = ["pack", "--quiet", "--pack-destination", output];
-  const result = spawnSync(npmScript ? process.execPath : "npm", npmScript ? [npmScript, ...args] : args, {
+  const executable = npmScript ? process.execPath : process.platform === "win32" ? "npm.cmd" : "npm";
+  const result = spawnSync(executable, npmScript ? [npmScript, ...args] : args, {
     cwd: staging, stdio: "inherit",
   });
   if (result.error) throw result.error;

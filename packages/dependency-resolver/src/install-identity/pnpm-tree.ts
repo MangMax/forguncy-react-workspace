@@ -137,6 +137,16 @@ export async function pnpmInstalledTreeDigest(installRoot: string): Promise<stri
     return null;
   }
 
+  // Canonicalize the store directory once before comparing against `realpath(entry)` inside
+  // `describeStoreEntry` and `injectedDepsDigest`. On Windows runners whose temp directory uses
+  // an 8.3 short name (`C:\Users\RUNNER~1\...`), `realpath` expands to `runneradmin`; taking
+  // `relativePath(shortStoreDir, expandedTarget)` otherwise yields `../../../../runneradmin/...`
+  // and falsely triggers `escapesStore` for every symlink inside the store.
+  const canonicalStoreDirectory = await realpath(storeDirectory).catch(() => null);
+  if (canonicalStoreDirectory === null) {
+    return null;
+  }
+
   for (const slot of slots.sort((a, b) => compareCodeUnits(a.name, b.name))) {
     const slotRoot = join(storeDirectory, slot.name, "node_modules");
     let names: string[];
@@ -165,7 +175,7 @@ export async function pnpmInstalledTreeDigest(installRoot: string): Promise<stri
           const described = await describeStoreEntry(
             join(scopeRoot, member),
             `${slot.name}/${name}/${member}`,
-            storeDirectory,
+            canonicalStoreDirectory,
             store,
           );
           if (!described) {
@@ -174,7 +184,12 @@ export async function pnpmInstalledTreeDigest(installRoot: string): Promise<stri
         }
         continue;
       }
-      const described = await describeStoreEntry(join(slotRoot, name), `${slot.name}/${name}`, storeDirectory, store);
+      const described = await describeStoreEntry(
+        join(slotRoot, name),
+        `${slot.name}/${name}`,
+        canonicalStoreDirectory,
+        store,
+      );
       if (!described) {
         return null;
       }
@@ -195,7 +210,7 @@ export async function pnpmInstalledTreeDigest(installRoot: string): Promise<stri
   // rewrites the files *inside* it while the slot name, the lockfile and every layout field hold
   // still. Measured: syncing that copy moved nothing. So the copy's own content is digested; if a
   // recorded injected dependency cannot be read, the answer is `unknown` rather than a slot name.
-  const injected = await injectedDepsDigest(installRoot, storeDirectory, parsed["injectedDeps"]);
+  const injected = await injectedDepsDigest(installRoot, canonicalStoreDirectory, parsed["injectedDeps"]);
   if (injected === null) {
     return null;
   }
@@ -594,11 +609,34 @@ async function describeStoreEntry(
     return false;
   }
   const target = relativePath(storeDirectory, resolved).split(/[\\/]/).join("/");
-  if (target.startsWith("..")) {
+  if (escapesStore(target)) {
     return false;
   }
   described.push(`${slotRelativeName} -> ${target}`);
   return true;
+}
+
+/**
+ * Whether a normalized relative path escapes the base it was taken against — or is no relative
+ * path at all.
+ *
+ * Two shapes a bare `startsWith("..")` got wrong in opposite directions:
+ *
+ * - **Windows cross-drive paths.** `path.relative("C:\\a", "D:\\b")` has no answer inside the base,
+ *   so it returns the absolute `D:/b` verbatim — which does **not** start with `..`, and the old
+ *   check passed it through as if it were inside the store. The digest then carried a
+ *   machine-specific absolute path: two machines with the store on different drives compose
+ *   different identities for the same install, and a link pointing outside the store bypassed the
+ *   rejection entirely. An absolute result is exactly "outside the base", so it is rejected here.
+ * - **`..`-prefixed names.** A store entry legitimately named `..foo` starts with `..` without
+ *   escaping anything, and the old check rejected it. The escape is a `..` *segment*, which after
+ *   normalization is spelled exactly `..` or `../…`.
+ */
+function escapesStore(normalizedRelative: string): boolean {
+  if (isAbsolute(normalizedRelative) || /^[A-Za-z]:\//.test(normalizedRelative)) {
+    return true;
+  }
+  return normalizedRelative === ".." || normalizedRelative.startsWith("../");
 }
 
 /**
@@ -685,12 +723,15 @@ async function injectedDepsDigest(
       // A relative path is already project-relative and portable. An absolute one names a slot in
       // *some* store, so it is recorded relative to the store this install uses — the same
       // normalization `virtualStoreDir` gets, and the reason two checkouts compose one identity.
+      const canonicalCopy = isAbsolute(copy) ? await realpath(copyRoot).catch(() => copy) : copy;
       const location = isAbsolute(copy)
-        ? relativePath(storeDirectory, copy).split(/[\\/]/).join("/")
+        ? relativePath(storeDirectory, canonicalCopy).split(/[\\/]/).join("/")
         : copy.split(/[\\/]/).join("/");
       // An absolute path outside both the project and the store is content this module cannot name
-      // portably, so it is `unknown` rather than a value carrying a machine directory.
-      if (location.startsWith("..")) {
+      // portably, so it is `unknown` rather than a value carrying a machine directory. A relative
+      // copy spelled `../…` escapes the project the same way, so the one check covers both — but it
+      // must match a `..` *segment*: a copy legitimately named `..foo` escapes nothing.
+      if (escapesStore(location)) {
         return null;
       }
       const files = await collectPackageFiles(copyRoot, copyRoot);

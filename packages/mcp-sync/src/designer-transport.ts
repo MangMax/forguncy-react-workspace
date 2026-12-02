@@ -76,7 +76,6 @@ import type {
   ProjectSaveStatusRequest,
   ReadCellSourceRequest,
   ReadCellSourceResult,
-  SetCellsCell,
   SetCellsCellTypeProps,
   SetCellsRequest,
 } from "./port.ts";
@@ -159,6 +158,16 @@ function resultOf(response: unknown, operation: string): Record<string, unknown>
     throw new Error(`The designer returned no response for ${operation}.`);
   }
   const envelope = response as Record<string, unknown>;
+  // A JSON-RPC error envelope is a refusal, and it is read **first**: it carries no `content`, so
+  // falling through would report the misleading "carried no text" for what is in fact a real,
+  // well-formed error answer. The code and message are the diagnostic, so both are surfaced.
+  const rpcError = envelope.error;
+  if (typeof rpcError === "object" && rpcError !== null) {
+    const detail = rpcError as Record<string, unknown>;
+    const code = typeof detail.code === "number" || typeof detail.code === "string" ? ` (code ${String(detail.code)})` : "";
+    const message = typeof detail.message === "string" ? detail.message : JSON.stringify(detail).slice(0, 200);
+    throw new Error(`The designer refused ${operation}${code}: ${message}`);
+  }
   const inner = envelope.result;
   const record =
     typeof inner === "object" && inner !== null && "content" in (inner as Record<string, unknown>)
@@ -210,6 +219,16 @@ function textOf(record: Record<string, unknown>): string {
  * answering the same question.
  */
 function valueOf(parsed: Record<string, unknown>, operation: string): Record<string, unknown> {
+  // A failure status is a refusal, not a value. `status: "success"` is the only acknowledged
+  // answer; `error`/`failed` mean the operation did not happen, and treating the envelope as the
+  // value would let a failed write read as an acknowledged one. The product's message, when it
+  // carries one, is surfaced because it is the only diagnosis there is.
+  const status = parsed.status;
+  if (status === "error" || status === "failed") {
+    const message = parsed.message ?? parsed.error ?? parsed.result;
+    const detail = typeof message === "string" ? `: ${message}` : "";
+    throw new Error(`The designer's answer to ${operation} reported ${String(status)}${detail}`);
+  }
   const result = parsed.result;
   if (typeof result === "object" && result !== null) return result as Record<string, unknown>;
   if (parsed.status === "success") {
@@ -370,9 +389,13 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
         // it does not need.
         permissionMode: "safeWriteAuto",
       });
-      // The result is read rather than discarded so the *warnings* the product reports
-      // are not silently dropped; a warning is not a failure, so it does not throw.
-      resultOf(response, "setCells");
+      // The result is read rather than discarded so a *failure status* the product reports is not
+      // silently taken as an acknowledgement: `setCells` answers the `{ status, result }` wrapper
+      // like every other operation, and a `status` of `error`/`failed` means the write did not land
+      // even though the call itself succeeded. `valueOf` rejects those statuses, so the write
+      // surfaces as a thrown failure — which is what lets the executor report the truth about the
+      // mutation instead of a phantom acknowledgement.
+      valueOf(resultOf(response, "setCells"), "setCells");
     },
 
     // api.app.getProjectSaveStatus
@@ -407,7 +430,18 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
         permissionMode: "safeWriteAuto",
       });
       const result = valueOf(resultOf(response, "saveProject"), "saveProject");
-      return { saved: result.saved === true };
+      // A boolean or a throw — the same rule `getProjectSaveStatus` already follows, and for the
+      // same reason: `=== true` would turn a renamed, missing or truncated `saved` into "the save
+      // did not happen", reporting a persisted write as a declined one — or, read the other way on
+      // a caller that only checks truthiness, masking a malformed answer as success. #20 measured
+      // an explicit boolean here, so interpreting *absence* has no evidence behind it.
+      const saved = result.saved;
+      if (typeof saved !== "boolean") {
+        throw new Error(
+          "`api.app.saveProject` answered without a boolean `saved`, so the sync cannot tell a persisted project from an unread answer.",
+        );
+      }
+      return { saved };
     },
 
     // api.app.checkProjectErrors

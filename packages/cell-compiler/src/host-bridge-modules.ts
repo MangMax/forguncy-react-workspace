@@ -81,7 +81,7 @@ function renderErrorFactory(code: RuntimeErrorCode): string {
   return [
     `function ${name}(specifier, globalName, member) {`,
     `  var target = member === undefined ? globalName : globalName + "." + member;`,
-    `  var error = new Error("[host-bridge] ${code}: " + specifier + " is bridged to " + target + ". ${rule.states} ${rule.remediation}");`,
+    `  var error = new Error("[host-bridge] ${code}: " + specifier + " is bridged to " + target + ". " + ${JSON.stringify(`${rule.states} ${rule.remediation}`)});`,
     `  error.name = "HostBridgeError";`,
     `  error.code = ${JSON.stringify(code)};`,
     `  error.specifier = specifier;`,
@@ -235,6 +235,8 @@ function renderHostBridgeVerifiedMemberView(mapping: HostBridgeGlobalMapping, mo
     `    // Answered without consulting the host object, so a loader's helper cannot`,
     `    // trip the refusal below before the cell's own code runs.`,
     `    if (property === "__esModule" || property === "then") return undefined;`,
+    `    if (property === "toJSON") return undefined;`,
+    `    if (property in Object.prototype) return Reflect.get(target, property);`,
     `    if (property === "default") return __fgcHostBridgeView;`,
     `    throw __fgcHostBridgeErrorUnverified(${specifier}, ${globalName}, property);`,
     `  },`,

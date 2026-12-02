@@ -81,10 +81,21 @@ export function fgcLockPath(projectRoot: string): string {
  * exists to prevent (#157 deleted the empty migration registry that stood in
  * front of it).
  */
-export async function readFgcLock(projectRoot: string): Promise<FgcLockDocument> {
+export interface ReadFgcLockOptions {
+  /**
+   * An explicit lock file path, for a project that declares `runtime.dependencyLockPath`.
+   *
+   * Defaults to `fgcLockPath(projectRoot)` — the caller that knows nothing about a custom path
+   * gets the default document, and the caller that does (the registry has already resolved the
+   * declared path against the project root) hands in the absolute path instead of re-deriving it.
+   */
+  readonly lockPath?: string;
+}
+
+export async function readFgcLock(projectRoot: string, options: ReadFgcLockOptions = {}): Promise<FgcLockDocument> {
   let text: string;
   try {
-    text = await readFile(fgcLockPath(projectRoot), "utf8");
+    text = await readFile(options.lockPath ?? fgcLockPath(projectRoot), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return createEmptyFgcLock();

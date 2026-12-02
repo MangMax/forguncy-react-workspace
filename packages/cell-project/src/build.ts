@@ -37,7 +37,7 @@ import type {
 import type { CellBindingFieldName, CellBindingFieldState, CellEntryKind, DependencyDecision, NormalizedCellBindings } from "@forguncy-react-workspace/core";
 import { cellBindingFieldStates, compareCodeUnits } from "@forguncy-react-workspace/core";
 import { fingerprintArtifact } from "@forguncy-react-workspace/mcp-sync";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { cellLockOf, loadCellProject, projectExtensionMappings } from "./project.ts";
@@ -208,6 +208,62 @@ function artifactFileName(cellId: string): string {
   return `${cellId.replace(/[^A-Za-z0-9._-]+/g, "_")}.js`;
 }
 
+/**
+ * Refuses a registry whose artifact file names collide after sanitization.
+ *
+ * The write below is concurrent (`Promise.all`), so two Cells mapping to one file would race to
+ * overwrite each other's artifact and the manifest would describe whichever lost — silently wrong
+ * bytes for one of them. Case is folded because the common deploy filesystems (Windows, default
+ * macOS) cannot hold `a.js` and `A.js` side by side. This is a config defect, so it fails fast
+ * and before anything is compiled rather than being disambiguated into names the config never
+ * declared.
+ */
+function assertUniqueArtifactFileNames(cellIds: readonly string[]): void {
+  const claimed = new Map<string, string>();
+  for (const cellId of cellIds) {
+    const fileName = artifactFileName(cellId);
+    const key = fileName.toLowerCase();
+    const previous = claimed.get(key);
+    if (previous !== undefined) {
+      throw new Error(
+        `Cells "${previous}" and "${cellId}" both produce the artifact file name "${fileName}" after sanitization. Rename one Cell — the build cannot write two artifacts to one file.`,
+      );
+    }
+    claimed.set(key, cellId);
+  }
+}
+
+/**
+ * The `.js` file names a previous build's manifest recorded, for stale-artifact cleanup.
+ *
+ * Only names a *previous manifest* claims are ever removed — never a sweep of `*.js` in the
+ * output directory, because nothing says that directory is exclusively the build's: a caller may
+ * point `--out` somewhere shared. A manifest that is absent, malformed or older than v2 simply
+ * yields no candidates, so a corrupt manifest cannot turn cleanup destructive and an unreadable
+ * one cannot block the build.
+ */
+async function previouslyManagedArtifacts(outDir: string): Promise<readonly string[]> {
+  let text: string;
+  try {
+    text = await readFile(join(outDir, BUILD_MANIFEST_FILE_NAME), "utf8");
+  } catch {
+    return [];
+  }
+  try {
+    const parsed = JSON.parse(text) as {
+      cells?: readonly { artifact?: { file?: unknown } | null }[];
+    };
+    if (!Array.isArray(parsed.cells)) {
+      return [];
+    }
+    return parsed.cells
+      .map(cell => cell.artifact?.file)
+      .filter((file): file is string => typeof file === "string" && /^[^\\/]+\.js$/.test(file));
+  } catch {
+    return [];
+  }
+}
+
 /** The compiler's inlined-resource ledger, reduced to the manifest's shape. */
 function manifestResources(cell: BuiltCell): readonly ManifestResource[] {
   if (cell.outcome.status !== "compiled") {
@@ -307,7 +363,10 @@ function lockViewOf(project: LoadedCellProject, cellId: string): Pick<
   // A recorded decision that agrees with the bridge is still the lock's: the lock is what a reader
   // has to keep current, and labelling it "host-bridge" would hide that obligation. The bridge's
   // own rows are the ones `hostDefaultsOf` supplied, and it skips every package the lock decides.
-  const bridged = new Set(project.hostDefaults.map(entry => entry.packageName));
+  // Per Cell, matching how `loadCellProject` built the union: a bridge package another Cell
+  // recorded a decision for is still this Cell's host default, and labelling it `lock` here
+  // would report a recorded decision this lock does not contain.
+  const bridged = new Set(lock.hostDefaults.map(entry => entry.packageName));
   return {
     decisions: lock.decisions.map(decision => ({
       packageName: decision.packageName,
@@ -380,6 +439,7 @@ function serializeManifest(report: ProjectBuildReport): string {
  */
 export async function compileProject(options: BuildProjectOptions): Promise<ProjectBuild> {
   const project = await loadCellProject(options);
+  assertUniqueArtifactFileNames(project.registry.cells.map(cell => cell.id));
   const dependencies: CellDependencies = (cellId: string): readonly DependencyDecision[] =>
     cellLockOf(project, cellId).decisions;
 
@@ -422,6 +482,12 @@ export async function compileProject(options: BuildProjectOptions): Promise<Proj
 
   if (outDir !== null) {
     await mkdir(outDir, { recursive: true });
+    // Remove artifacts a previous build wrote but this one no longer produces — a Cell that was
+    // rejected or removed from the config must not leave a loadable `.js` behind, or a sync that
+    // reads the directory would pick up a stale artifact as though it were current. Only files
+    // the *previous manifest* claims are touched; anything else in the directory is the user's.
+    const currentFiles = new Set(cells.flatMap(cell => (cell.artifact === null ? [] : [cell.artifact.file.toLowerCase()])));
+    const stale = (await previouslyManagedArtifacts(outDir)).filter(file => !currentFiles.has(file.toLowerCase()));
     // The artifacts first, the manifest last: a manifest naming a file this run failed to write
     // would be worse than no manifest at all.
     await Promise.all(
@@ -433,6 +499,7 @@ export async function compileProject(options: BuildProjectOptions): Promise<Proj
         await writeFile(join(outDir, summary.artifact.file), cell.outcome.artifact.code, "utf8");
       }),
     );
+    await Promise.all(stale.map(file => rm(join(outDir, file), { force: true })));
     await writeFile(join(outDir, BUILD_MANIFEST_FILE_NAME), serializeManifest(report), "utf8");
   }
 

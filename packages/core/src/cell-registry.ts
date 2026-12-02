@@ -615,7 +615,7 @@ function validateCell(
   // same diagnostics list — one error type, one round trip, the convention the extension
   // mappings and the resolve block follow. The module's own codes are members of this module's
   // vocabulary, which is what makes the fold a pass-through rather than a translation.
-  const bindingsResult = validateCellBindings(raw.bindings, `${path}.bindings`, out);
+  const bindingsResult = validateCellBindings(raw.bindings, `${path}.bindings`);
   if (!bindingsResult.ok) {
     out.push(...bindingsResult.diagnostics);
   }

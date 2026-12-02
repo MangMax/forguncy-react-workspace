@@ -67,7 +67,13 @@ import { createHash } from "node:crypto";
 import { CELL_ARTIFACT_BANNER, canonicalizeFrontendLibraries, serializeCompileCellResult } from "@forguncy-react-workspace/cell-compiler";
 import type { CompileCellResult } from "@forguncy-react-workspace/cell-compiler";
 
-import { canonicalJsonText, declaredBindingWireValue, stripEventHandlerBodiesForCompare } from "./bindings-sync.ts";
+import {
+  bindingCompareCanonicalValue,
+  canonicalJsonText,
+  declaredBindingWireValue,
+  readBackBindingValue,
+  stripEventHandlerBodiesForCompare,
+} from "./bindings-sync.ts";
 import type { NormalizedCellBindings } from "@forguncy-react-workspace/core";
 
 /**
@@ -267,13 +273,42 @@ export function fingerprintArtifactCode(code: string): string {
  * hash, and deliberately distinct from *omitting* the field: omitting means "this marker is v1 and
  * knows nothing of bindings", while the empty-object hash means "this sync managed nothing".
  */
-export function fingerprintDeclaredBindings(bindings: NormalizedCellBindings | undefined): string {
+export function fingerprintDeclaredBindings(bindings: NormalizedCellBindings | undefined, pageName = ""): string {
   const content: Record<string, unknown> = {};
   for (const field of bindings?.declaredFields ?? []) {
-    // Strip the designer-owned command body so the hash covers exactly what the repository owns —
-    // the same reduction the drift comparison applies. `eventHandlers` contributes only its
-    // `eventName`/`eventArgs` contract; the body is never part of what the fingerprint asserts.
-    content[field] = stripEventHandlerBodiesForCompare(field, declaredBindingWireValue(bindings as NormalizedCellBindings, field));
+    // The comparison-canonical form, so the hash covers exactly what the repository owns and
+    // nothing the platform rewrites — the same reduction the drift comparison applies. A bare
+    // cell reference hashes bare, so the marker survives the designer's page qualification; a
+    // `libraries` list hashes in the round-trip comma-space form; `eventHandlers` contributes
+    // only its `eventName`/`eventArgs` contract.
+    content[field] = bindingCompareCanonicalValue(
+      field,
+      stripEventHandlerBodiesForCompare(field, declaredBindingWireValue(bindings as NormalizedCellBindings, field)),
+      pageName,
+    );
+  }
+  return sha256(canonicalJsonText(content));
+}
+
+/**
+ * The fingerprint-equivalent hash of the declared bindings as the designer **read them back**.
+ *
+ * Answers the question the drift classification cannot answer from the current declaration
+ * alone: *does the cell still hold what the last sync wrote?* When this equals the marker's
+ * `bindings` hash, any difference between the read-back and the current repository declaration
+ * is a repository-side edit — a takeover upgrade, not designer drift. The reduction is the
+ * same canonical form {@link fingerprintDeclaredBindings} hashes, so the two are comparable;
+ * fields absent from the read-back collapse to their empty form first, exactly as the drift
+ * comparison treats them.
+ */
+export function fingerprintDeclaredReadBack(
+  bindings: NormalizedCellBindings | undefined,
+  readBackProps: Record<string, unknown>,
+  pageName = "",
+): string {
+  const content: Record<string, unknown> = {};
+  for (const field of bindings?.declaredFields ?? []) {
+    content[field] = bindingCompareCanonicalValue(field, readBackBindingValue(field, readBackProps), pageName);
   }
   return sha256(canonicalJsonText(content));
 }
@@ -286,12 +321,12 @@ export function fingerprintDeclaredBindings(bindings: NormalizedCellBindings | u
  * omitted and the marker is byte-identical to a v1 marker — so enabling bindings awareness never
  * rewrites the provenance of a Cell that uses none of it.
  */
-export function syncMarkerLine(artifact: CompileCellResult, bindings?: NormalizedCellBindings): string {
+export function syncMarkerLine(artifact: CompileCellResult, bindings?: NormalizedCellBindings, pageName = ""): string {
   const payload = JSON.stringify({
     v: SYNC_MARKER_VERSION,
     artifact: fingerprintArtifact(artifact),
     code: fingerprintArtifactCode(artifact.code),
-    ...(bindings === undefined ? {} : { bindings: fingerprintDeclaredBindings(bindings) }),
+    ...(bindings === undefined ? {} : { bindings: fingerprintDeclaredBindings(bindings, pageName) }),
   });
   return `${SYNC_MARKER_PREFIX}${payload}${SYNC_MARKER_SUFFIX}`;
 }
@@ -312,7 +347,7 @@ export function syncMarkerLine(artifact: CompileCellResult, bindings?: Normalize
  * `planCellSync`'s own `artifact-not-generated` gate, so the throw is a programming
  * error in this package rather than a routine outcome.
  */
-export function stampSyncMarker(artifact: CompileCellResult, bindings?: NormalizedCellBindings): string {
+export function stampSyncMarker(artifact: CompileCellResult, bindings?: NormalizedCellBindings, pageName = ""): string {
   const body = stripSyncMarker(artifact.code);
   if (!body.startsWith(CELL_ARTIFACT_BANNER)) {
     throw new SyncFingerprintError(
@@ -323,10 +358,10 @@ export function stampSyncMarker(artifact: CompileCellResult, bindings?: Normaliz
 
   const firstBreak = body.indexOf("\n");
   if (firstBreak === -1) {
-    return `${body}\n${syncMarkerLine(artifact, bindings)}\n`;
+    return `${body}\n${syncMarkerLine(artifact, bindings, pageName)}\n`;
   }
 
-  return `${body.slice(0, firstBreak)}\n${syncMarkerLine(artifact, bindings)}${body.slice(firstBreak)}`;
+  return `${body.slice(0, firstBreak)}\n${syncMarkerLine(artifact, bindings, pageName)}${body.slice(firstBreak)}`;
 }
 
 /**

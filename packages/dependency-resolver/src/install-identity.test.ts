@@ -1652,6 +1652,71 @@ describe("#94: identity comes from the install graph, not from a declaration", (
       expect(after.installedTree).not.toBe(before.installedTree);
     });
   });
+  it("accepts a store link whose target starts with `..` without escaping, and rejects one that escapes", async () => {
+    // The out-of-store check compared `relative(store, target)` against a bare `..` prefix, which
+    // is wrong in both directions: `..foo@1.0.0/…` is inside the store while starting with `..`,
+    // and on Windows a cross-drive answer comes back absolute rather than `..`-prefixed, passing
+    // as "inside" while carrying a machine path into the digest. The first half of this fixture is
+    // the false rejection; the second is the escape that must stay rejected.
+    const withStoreShape = async (siblingName: string): Promise<string | null | undefined> =>
+      withProject(async root => {
+        await writeFileAt(
+          join(root, "package.json"),
+          JSON.stringify({ name: "consumer", version: "0.0.0", packageManager: "pnpm@12.4.2" }),
+        );
+        await writeFileAt(join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+        await writeFileAt(
+          join(root, "node_modules", ".modules.yaml"),
+          JSON.stringify({
+            included: { dependencies: true, devDependencies: true, optionalDependencies: true },
+            nodeLinker: "isolated",
+            hoistPattern: ["*"],
+            publicHoistPattern: [],
+          }),
+        );
+        await writeFileAt(join(root, "node_modules", ".pnpm", "node_modules", ".keep"), "");
+        // The depending slot links its dependency the way pnpm's isolated layout does.
+        const depRoot = join(root, "node_modules", ".pnpm", siblingName, "node_modules", "dep");
+        await writeFileAt(join(depRoot, "package.json"), JSON.stringify({ name: "dep", version: "1.0.0" }));
+        const slot = join(root, "node_modules", ".pnpm", "a@1.0.0", "node_modules");
+        await writeFileAt(join(slot, "a", "package.json"), JSON.stringify({ name: "a", version: "1.0.0" }));
+        await symlink(depRoot, join(slot, "dep"), "junction");
+        return (await readInstallGraphIdentity(root)).installedTree;
+      });
+
+    // `..foo@1.0.0` is *inside* the store: the relative target starts with `..` without being a
+    // `..` segment, and rejecting it made a legitimate store unverifiable.
+    expect(await withStoreShape("..foo@1.0.0")).not.toBeNull();
+    // An ordinary sibling slot is the control: accepted either way.
+    expect(await withStoreShape("dep@1.0.0")).not.toBeNull();
+
+    // The escape half: a link pointing outside the store is content the digest cannot name, so
+    // the answer is `unknown` rather than a description of nothing.
+    const escaping = await withProject(async root => {
+      await writeFileAt(
+        join(root, "package.json"),
+        JSON.stringify({ name: "consumer", version: "0.0.0", packageManager: "pnpm@12.4.2" }),
+      );
+      await writeFileAt(join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+      await writeFileAt(
+        join(root, "node_modules", ".modules.yaml"),
+        JSON.stringify({
+          included: { dependencies: true, devDependencies: true, optionalDependencies: true },
+          nodeLinker: "isolated",
+          hoistPattern: ["*"],
+          publicHoistPattern: [],
+        }),
+      );
+      await writeFileAt(join(root, "node_modules", ".pnpm", "node_modules", ".keep"), "");
+      const outside = join(root, "elsewhere", "dep");
+      await writeFileAt(join(outside, "package.json"), JSON.stringify({ name: "dep", version: "1.0.0" }));
+      const slot = join(root, "node_modules", ".pnpm", "a@1.0.0", "node_modules");
+      await writeFileAt(join(slot, "a", "package.json"), JSON.stringify({ name: "a", version: "1.0.0" }));
+      await symlink(outside, join(slot, "dep"), "junction");
+      return (await readInstallGraphIdentity(root)).installedTree;
+    });
+    expect(escaping).toBeNull();
+  });
 });
 
 describe("#94: the versions recorded are the ones that actually ran", () => {
@@ -1945,6 +2010,53 @@ describe("#94: an install state that cannot be established is explicitly unknown
     expect(carried.lockfile).not.toBeNull();
     expect(carried.patches).not.toBeNull();
     expect(carried.configuration).not.toBeNull();
+  });
+
+  it("reads a project's own lockfile beneath a stray ancestor lockfile when the tree offers no package evidence", async () => {
+    // Measured on a real developer machine: an npm lockfile in the temp directory *above* the
+    // project (its own install present: `Temp/package-lock.json` + `Temp/node_modules`) plus a
+    // stray `~/package-lock.json` made every evidence-vacuum project report `unknown` — the scan's
+    // package evidence is empty exactly when a project has no install yet or a dot-only
+    // `node_modules`, so nothing contradicted the ancestor claims, and both survived the count.
+    // The nearer-lockfile shadowing rule is the fix: the project's own lockfile is the boundary of
+    // the install it resolves in, so a farther claim cannot outrank it.
+    const declared = await withProject(async root => {
+      // A nearer npm install *in the way*, exactly the interference the measurement carried: the
+      // directory above the project is itself an installed npm project.
+      await writeFileAt(join(root, "package.json"), JSON.stringify({ name: "outer", packages: {} }));
+      await writeFileAt(join(root, "package-lock.json"), JSON.stringify({ name: "outer", packages: {} }));
+      await install(root, "outerdep", { name: "outerdep", version: "1.0.0" });
+      const yarnProject = join(root, "yarn-project");
+      await writeFileAt(join(yarnProject, "package.json"), JSON.stringify({ name: "consumer", version: "0.0.0", packageManager: "yarn@4.0.0" }));
+      await writeFileAt(join(yarnProject, "yarn.lock"), "yarn lock\n");
+      return (await readInstallGraphIdentity(yarnProject)).lockfile;
+    });
+    expect(declared).not.toBeNull();
+
+    // The same interference without a `packageManager` declaration: a nearer lockfile of the
+    // *same* manager shadows the ancestor's, because the nearer install is that manager's tree and
+    // the farther lockfile cannot describe it.
+    const sameManager = await withProject(async root => {
+      await writeFileAt(join(root, "package-lock.json"), JSON.stringify({ name: "outer", packages: {} }));
+      await install(root, "outerdep", { name: "outerdep", version: "1.0.0" });
+      const npmProject = join(root, "npm-project");
+      await writeFileAt(join(npmProject, "package.json"), JSON.stringify({ name: "consumer", version: "0.0.0" }));
+      await writeFileAt(join(npmProject, "package-lock.json"), JSON.stringify({ name: "consumer", packages: {} }));
+      return (await readInstallGraphIdentity(npmProject)).lockfile;
+    });
+    expect(sameManager).not.toBeNull();
+
+    // A `node_modules` carrying only install markers is the other half of the measurement: no
+    // package entries, so nothing for the containment scan to contradict — and the marker itself
+    // is the evidence that a nearer install boundary exists.
+    const dotOnly = await withProject(async root => {
+      await project(root);
+      const nested = join(root, "nested");
+      await writeFileAt(join(nested, "package.json"), JSON.stringify({ name: "nested", version: "0.0.0" }));
+      await writeFileAt(join(nested, "node_modules", ".package-lock.json"), JSON.stringify({ lockfileVersion: 3, packages: {} }));
+      return (await readInstallGraphIdentity(nested)).lockfile;
+    });
+    expect(dotOnly).toBeNull();
   });
 
   it("is unknown when a nested project carries a leftover lock the workspace root also has", async () => {

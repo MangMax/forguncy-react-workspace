@@ -99,7 +99,13 @@ function stringValueOf(node: AstNode | undefined): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function lineOf(source: string, index: number): number {
+function lineOf(source: string, index: number, node?: AstNode): number {
+  // The parse carries per-node locations, so the answer is almost always a read
+  // rather than a rescan from byte 0 — on a megabyte minified artifact the rescan
+  // cost dominated the audit, not the parse.
+  const loc = node?.["loc"] as { start?: { line?: unknown } } | undefined;
+  const locatedLine = loc?.start?.line;
+  if (typeof locatedLine === "number") return locatedLine;
   let line = 1;
   for (let position = 0; position < index; position += 1) {
     if (source.charCodeAt(position) === 10) line += 1;
@@ -128,19 +134,33 @@ function textOf(source: string, node: AstNode): string {
  * a property of the design instead of a claim.
  */
 function walkAst(node: AstNode, visit: (node: AstNode) => void): void {
-  visit(node);
+  // Iterative rather than recursive: a deep minified bundle (nested binary
+  // expressions and comma sequences nest one node per operator) overflows the
+  // call stack long before memory is a concern, and an iterative walk has no
+  // such ceiling.
+  // Children are pushed in reverse so popping reproduces the recursive pre-order
+  // exactly — first-seen order is part of the audit's contract.
+  const stack: AstNode[] = [node];
+  while (stack.length > 0) {
+    const current = stack.pop() as AstNode;
+    visit(current);
 
-  for (const key of Object.keys(node)) {
-    if (!cellSourceValidationVisitsAstKey(key)) continue;
+    const children: AstNode[] = [];
+    for (const key of Object.keys(current)) {
+      if (!cellSourceValidationVisitsAstKey(key)) continue;
 
-    const value = node[key];
-    if (Array.isArray(value)) {
-      for (const element of value) {
-        if (isAstNode(element)) walkAst(element, visit);
+      const value = current[key];
+      if (Array.isArray(value)) {
+        for (const element of value) {
+          if (isAstNode(element)) children.push(element);
+        }
+        continue;
       }
-      continue;
+      if (isAstNode(value)) children.push(value);
     }
-    if (isAstNode(value)) walkAst(value, visit);
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index]);
+    }
   }
 }
 
@@ -277,7 +297,7 @@ export function auditCellSource(source: string): CellSourceAudit {
       id,
       platformMessage: findCellSourceRejection(id).message,
       match: textOf(source, node),
-      line: start === undefined ? 1 : lineOf(source, start),
+      line: start === undefined ? 1 : lineOf(source, start, node),
       index: start ?? 0,
       occurrences: 1,
       ...(specifier === undefined ? {} : { specifier }),
@@ -305,17 +325,20 @@ export function auditCellSource(source: string): CellSourceAudit {
     }
 
     if (isDynamicImport(callee)) {
+      if (dynamicImport !== undefined) {
+        // The first occurrence's match and line are already recorded; computing
+        // `textOf`/`lineOf` for every later one would be report work the report
+        // never reads — the count is all that changes.
+        dynamicImport = { ...dynamicImport, occurrences: dynamicImport.occurrences + 1 };
+        return;
+      }
       const start = startOf(node);
-      const occurrence: CellSourceCallFinding = {
+      dynamicImport = {
         match: textOf(source, node),
-        line: start === undefined ? 1 : lineOf(source, start),
+        line: start === undefined ? 1 : lineOf(source, start, node),
         index: start ?? 0,
         occurrences: 1,
       };
-      dynamicImport =
-        dynamicImport === undefined
-          ? occurrence
-          : { ...dynamicImport, occurrences: dynamicImport.occurrences + 1 };
     }
   });
 

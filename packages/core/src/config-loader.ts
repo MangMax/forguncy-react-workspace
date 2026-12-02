@@ -249,5 +249,15 @@ export async function loadForguncyConfig(options: LoadForguncyConfigOptions): Pr
     );
   }
 
-  return createCellRegistry(exported, { root, configPath: resolvedFile, requireEntryFiles });
+  return createCellRegistry(exported, {
+    root,
+    configPath: resolvedFile,
+    requireEntryFiles,
+    // Forwarded rather than dropped: the options type already extends
+    // `CreateCellRegistryOptions`, so omitting this field silently discarded a
+    // caller-supplied mapping set and compiled against the built-in default.
+    ...(options.builtinExtensionMappings === undefined
+      ? {}
+      : { builtinExtensionMappings: options.builtinExtensionMappings }),
+  });
 }

@@ -76,9 +76,14 @@ const MACHINE_SPECIFIC_PATH_SHAPES: readonly { readonly pattern: RegExp; readonl
   { pattern: /(?:^|[^\\])\\\\[^\\/]/, problem: "a UNC path" },
   // ~/ or ~\ home-relative
   { pattern: /(?:^|[^0-9A-Za-z._~-])~[\\/]/, problem: "a home-relative path" },
-  // A slash that starts a path rather than continuing one, followed by a
-  // path-ish character so prose containing " / " is not a hit.
-  { pattern: /(?:^|[^0-9A-Za-z._~:/#-])\/[0-9A-Za-z._~-]/, problem: "an absolute path" },
+  // A POSIX absolute path, in the two shapes one actually is: either the value *starts*
+  // with the path (`/repos/a.ts`), or the path names a top-level system directory
+  // (`/Users/…`, `/tmp/…`). An open anywhere-in-string `/x` rule reads `=(A1)/2` (a
+  // Forguncy formula — the slash follows `)`) and `部门/HR` (a CJK label — the slash
+  // follows a non-ASCII letter) as paths, and neither is one; the start anchor and the
+  // directory list are what keeps arithmetic and labels out while `entry=/Users/x`
+  // stays caught. The alphanumeric guard keeps URLs out (`https://x/etc`).
+  { pattern: /(?:^\/[0-9A-Za-z._~-]|[^0-9A-Za-z._~:/#-]\/(?:Users|home|tmp|etc|var|opt|src)(?:\/|$))/, problem: "an absolute path" },
 ];
 
 /**

@@ -964,11 +964,13 @@ describe("the typed members #176's evidence pays for", () => {
     expect(await runtimeFacade().uploadFiles()).toEqual({ files: [], attachmentValue: "" });
   });
 
-  it("refuses an uploadFiles answer that is not a thenable, because a sync answer is not the measured contract", () => {
+  it("refuses an uploadFiles answer that is not a thenable, because a sync answer is not the measured contract", async () => {
     installDefaultMock({
       forguncyMembers: { uploadFiles: (() => ({ files: [] })) as never },
     });
-    expect(() => runtimeFacade().uploadFiles(new File(["x"], "probe.png"))).toThrow(/rather than the Promise #176 measured/);
+    // A rejection, not a synchronous throw: the member is typed as returning a Promise, so
+    // every boundary failure inside it must surface where the caller's `.catch()` can see it.
+    await expect(runtimeFacade().uploadFiles(new File(["x"], "probe.png"))).rejects.toThrow(/rather than the Promise #176 measured/);
   });
 
   it("refuses an uploadFiles resolution that is not the result object", async () => {
