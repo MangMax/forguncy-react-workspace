@@ -37,6 +37,7 @@
  */
 
 import { realpathSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -60,6 +61,9 @@ const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/fo
 const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell project.
 
 ${QUICKSTART}
+
+  fgc-cell install-skill [--project <dir>]
+      Install using-forguncy-react in the project's .agents/skills directory.
 
   fgc-cell build  [--project <dir>] [--out <dir>] [--json]
       Compile every declared Cell and write the artifacts + manifest under --out
@@ -359,6 +363,31 @@ function requireValueProject(options: ParsedArguments["options"]): string {
   return typeof value === "string" ? value : process.cwd();
 }
 
+async function runInstallSkill(options: ParsedArguments["options"]): Promise<number> {
+  if (Object.keys(options).some(name => name !== "project")) {
+    throw new UsageError("install-skill accepts only --project <dir>.");
+  }
+  const path = "skills/using-forguncy-react/SKILL.md";
+  const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
+    if (error.code !== "ENOENT") throw error;
+    return readFile(new URL(`../../../${path}`, import.meta.url));
+  });
+  const project = requireValueProject(options);
+  const target = resolve(project, ".agents", path);
+  await mkdir(resolve(target, ".."), { recursive: true });
+  try {
+    await writeFile(target, source, { flag: "wx" });
+    process.stdout.write(`Installed ${target}\n`);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (!(await readFile(target)).equals(source)) {
+      throw new UsageError(`A different Skill already exists at ${target}.`);
+    }
+    process.stdout.write(`Already installed: ${target}\n`);
+  }
+  return 0;
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
     process.stdout.write(USAGE);
@@ -386,6 +415,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     switch (parsed.command) {
+      case "install-skill":
+        return await runInstallSkill(parsed.options);
       case "build":
         enforceCommandOptions("build", parsed.options);
         return await runBuild(parsed.options);

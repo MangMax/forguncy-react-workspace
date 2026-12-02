@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -207,6 +207,8 @@ try {
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, result.outputText);
   }
+  await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
+  await readFile(join(staging, "skills", "using-forguncy-react", "SKILL.md"));
   await writeFile(join(staging, "package.json"), JSON.stringify({
     name: "fgc-cell",
     version,

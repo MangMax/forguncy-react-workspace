@@ -42,21 +42,24 @@
 
 ## 快速上手（可执行）
 
-在 Agent 中可以从 [`using-forguncy-react`](.agents/skills/using-forguncy-react/SKILL.md) 开始。它会根据当前项目和设计器连接，引导本地开发、构建、计划或同步。
+在 Agent 中可以从 [`using-forguncy-react`](skills/using-forguncy-react/SKILL.md) 开始。它会根据当前项目和设计器连接，引导本地开发、构建、计划或同步。
 
 ### 试用全局 CLI
 
-已安装本仓库开发依赖的维护者可以用 Node.js 24 或更新版本打包试用版：
+使用 Node.js 24 或更新版本，从 npm 全局安装 CLI。在业务项目目录安装配套 Skill：
 
 ```bash
-node scripts/pack-cli.mjs 0.1.0-preview.1
+npm install -g fgc-cell@preview
+fgc-cell install-skill
+fgc-cell --help
 ```
 
-输出为仓库根目录下的 `.fgc/release/fgc-cell-0.1.0-preview.1.tgz`。可传第二个参数指定输出目录。收到 tarball 后，在独立项目里执行：
+Skill 安装到项目的 `.agents/skills/using-forguncy-react/SKILL.md`。也可以使用 `fgc-cell install-skill --project ./my-project` 指定项目。
+
+维护者可以使用以下命令生成 tarball。输出为 `.fgc/release/fgc-cell-0.1.0-preview.2.tgz`，可传第二个参数指定输出目录。
 
 ```bash
-npm install -g /path/to/fgc-cell-0.1.0-preview.1.tgz
-fgc-cell --help
+node scripts/pack-cli.mjs 0.1.0-preview.2
 ```
 
 安装试用包时，npm 仍会从 registry 下载依赖。tarball 只携带 CLI 实际可达的模块图，因此不会拉入本地开发 harness 专用的 `vite`、`@swc/core` 或 `react`。
@@ -90,7 +93,7 @@ fgc-cell plan
 
 `build` 在 `.fgc/build/` 生成代码和清单。`plan` 离线列出计划写入的位置。这个示例只使用宿主提供的 React，无需在项目里安装依赖。
 
-需要 `runtimeFacade`、`vp dev` 或第三方依赖决策工具时，从下方的仓库内消费示例开始。独立试用包提供 `build`、`plan` 和 `sync`。项目初始化和 Agent Skill 安装由 [#191](https://github.com/MangMax/forguncy-react-workspace/issues/191) 跟踪，真机同步需要授权端口。
+需要 `runtimeFacade`、`vp dev` 或第三方依赖决策工具时，从下方的仓库内消费示例开始。独立试用包提供 `install-skill`、`build`、`plan` 和 `sync`。项目初始化由 [#191](https://github.com/MangMax/forguncy-react-workspace/issues/191) 跟踪，真机同步需要授权端口。
 
 ### 仓库内的消费示例
 
