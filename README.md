@@ -44,6 +44,10 @@
 
 在 Agent 中可以从 [`using-forguncy-react`](skills/using-forguncy-react/SKILL.md) 开始。它会根据当前项目和设计器连接，引导本地开发、构建、计划或同步。
 
+### 在已有活字格工程中开发
+
+先查看工程根目录的 `.fgc-cell/`。若其中已有 `forguncy.config.*`，在配置所在目录运行 CLI；若工程提供专用构建脚本，按 `.fgc-cell/README.md` 安装依赖、构建并同步到指定页面或母版。已有的 `.artideck/` 随业务仓维护组件规范与页面验收画板。具体入口判断见 [上手 Skill](skills/using-forguncy-react/SKILL.md)。
+
 ### 试用全局 CLI
 
 使用 Node.js 24 或更新版本，从 npm 全局安装 CLI。在业务项目目录安装配套 Skill：
