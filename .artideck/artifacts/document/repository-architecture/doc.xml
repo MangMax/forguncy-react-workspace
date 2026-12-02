@@ -1,0 +1,79 @@
+<doc>
+<h1>Forguncy React Workspace · 架构与功能全景</h1>
+<p>以 GitHub <code>main</code> 的 <a href="https://github.com/Mang-X/forguncy-react-workspace/commit/7e61a87f12bb355f5cc08a37dd17d61213145c68">7e61a87</a> 为基线。工具链把业务项目的 React / TypeScript Cell 源码变成活字格可运行的单元格，并提供本地开发、依赖决策、同步预检和显式部署。</p>
+<h2>01 · 七个包怎样串起来</h2>
+<mermaid><![CDATA[
+flowchart TD
+  App["业务项目<br/>Cell 源码 · 配置 · fixture · 依赖决策"]
+  App -->|"vp dev"| Dev["dev-harness<br/>Vite+ / HMR"]
+  App -->|"fgc-cell build / plan / sync"| CLI["cell-project<br/>消费入口与流程编排"]
+  App -->|"探测与记录"| Probe["dependency-resolver<br/>检查已安装的依赖"]
+  Core["core<br/>配置、目标、依赖策略与锁契约"]
+  Runtime["runtime<br/>类型化 facade、宿主桥接契约、本地 mock"]
+  Probe --> Lock["fgc.lock.json"]
+  Core -.-> Dev
+  Core -.-> Compiler
+  Core -.-> Probe
+  Runtime -->|"mock provider"| Dev
+  Runtime -->|"宿主绑定契约"| Compiler
+  Lock --> Dev
+  Lock --> Compiler
+  CLI --> Compiler["cell-compiler<br/>打包单 Cell、注入宿主桥接和高度逻辑"]
+  Compiler --> Artifact["自包含 Cell 脚本 + 诊断与清单"]
+  Artifact --> Sync["mcp-sync<br/>目标预检、漂移检测、执行、报告"]
+  CLI --> Sync
+  Sync -->|"授权的 ForguncySyncPort"| Designer["活字格设计器"]
+  Designer --> Page["真实运行页<br/>ReactCellType 渲染"]
+]]></mermaid>
+<p>实线表示调用、数据或产物流向，虚线表示共享契约。<a href="https://github.com/Mang-X/forguncy-react-workspace/tree/7e61a87f12bb355f5cc08a37dd17d61213145c68/packages">基线源码</a></p>
+
+<h2>02 · 开发到部署</h2>
+<mermaid><![CDATA[
+flowchart TD
+  Edit["编辑 Cell / 配置 / fixture"]
+  Edit --> Dev["vp dev<br/>本地 React + mock，热更新"]
+  Edit --> Build["build<br/>离线编译并输出清单"]
+  Edit --> Plan["plan<br/>离线看目标与计划<br/>有授权端口时可读设计器"]
+  Edit --> Sync["sync + 显式授权端口<br/>从源码重新编译"]
+  Sync --> Read["读取目标、扩展与现有 Cell"]
+  Read --> Judge{"代码与已声明绑定状态"}
+  Judge -->|"相同"| Same["unchanged · 跳过写入"]
+  Judge -->|"有漂移"| Drift["默认拒绝覆盖<br/>报告字段差异"]
+  Drift -->|"显式 --restore"| Write
+  Judge -->|"允许更新"| Write["写入 Cell、保存、工程检查、生成"]
+  Write --> Verify["打开真实运行页核对"]
+]]></mermaid>
+<p>绑定同步覆盖配置中声明的字段。事件名和参数由仓库声明，设计器的既有事件命令体默认保留。高度策略随编译产物注入，默认 <code>auto</code>，可声明 <code>fixed</code>。<a href="https://github.com/Mang-X/forguncy-react-workspace/pull/183">宿主绑定与漂移</a> · <a href="https://github.com/Mang-X/forguncy-react-workspace/pull/189">高度注入</a> · <a href="https://github.com/Mang-X/forguncy-react-workspace/pull/190">SPA 与同页单元格加固</a></p>
+
+<h2>03 · 活字格和 React 的职责边界</h2>
+<mermaid><![CDATA[
+flowchart LR
+  Owner["活字格应用<br/>路由 · 页面状态 · 权限<br/>数据源 · 服务端命令 · 页面生命周期"]
+  Boundary["ReactCellType 宿主<br/>props、绑定、事件、宿主 API"]
+  Island["React Cell<br/>局部状态 · 表单交互<br/>可视化 · 动效"]
+  Owner -->|"按页面配置提供能力"| Boundary
+  Boundary -->|"runtimeFacade"| Island
+  Island -->|"声明事件 / 受控调用"| Boundary
+  Boundary -->|"执行页面命令或服务端命令"| Owner
+]]></mermaid>
+<p>跨 Cell 的业务状态和通信由活字格页面承载。共享 workspace 源码会进入各自的 Cell 产物，各 Cell 拥有自己的模块实例和 React Context。</p>
+
+<h2>04 · 外部依赖怎样进入 Cell</h2>
+<table>
+<tr><th>策略</th><th>处理方式</th><th>典型场景</th></tr>
+<tr><td><code>host</code></td><td>使用活字格宿主提供的能力</td><td>React、宿主已提供的预置库</td></tr>
+<tr><td><code>inline</code></td><td>打入当前 Cell 产物</td><td>适合浏览器打包的独立工具库</td></tr>
+<tr><td><code>extension</code></td><td>由活字格前端扩展提供</td><td>需要跨 Cell 共享模块身份或复用部署</td></tr>
+<tr><td><code>replace</code></td><td>更换技术上不合适的包</td><td>适合 Cell 的能力，但当前包无法安全形成浏览器产物</td></tr>
+</table>
+<p>应用级路由和重复的业务状态源属于平台职责冲突。对于扩展依赖，本地预览需要显式声明替代实现，或标记只在真实运行时验证。<a href="https://github.com/Mang-X/forguncy-react-workspace/blob/7e61a87f12bb355f5cc08a37dd17d61213145c68/README.md">依赖策略与本地预览说明</a></p>
+
+<h2>05 · 当前交付边界</h2>
+<table>
+<tr><th>层次</th><th>能验证什么</th></tr>
+<tr><td>本地 <code>vp dev</code>、构建、离线计划</td><td>界面开发、打包产物、同步目标与计划</td></tr>
+<tr><td>模拟端口与 CI</td><td>命令编排、诊断、拒绝与重试行为</td></tr>
+<tr><td>活字格 12.0.102.0 真机</td><td>设计器读写与生成、宿主绑定、实际页面行为</td></tr>
+</table>
+<p><code>examples/consumer-project</code> 是现有消费样例。CLI 目前仍是私有 workspace 包，外部业务仓库独立安装与接入是下一阶段可验证的交付。本文基于源码与现有验收记录绘制。<a href="https://github.com/Mang-X/forguncy-react-workspace/tree/7e61a87f12bb355f5cc08a37dd17d61213145c68/examples/consumer-project">消费样例</a> · <a href="https://github.com/Mang-X/forguncy-react-workspace/issues/107">真机验收记录</a></p>
+</doc>

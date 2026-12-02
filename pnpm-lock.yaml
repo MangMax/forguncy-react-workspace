@@ -115,6 +115,25 @@ importers:
         specifier: workspace:*
         version: link:../../packages/runtime
 
+  examples/sales-dashboard:
+    dependencies:
+      '@forguncy-react-workspace/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      '@forguncy-react-workspace/cell-project':
+        specifier: workspace:*
+        version: link:../../packages/cell-project
+      '@forguncy-react-workspace/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@forguncy-react-workspace/dev-harness':
+        specifier: workspace:*
+        version: link:../../packages/dev-harness
+      vite-plus:
+        specifier: 1.7.0
+        version: 1.7.0(@types/node@24.19.2)(@vitejs/devtools@0.8.3)(@vitest/ui@5.1.0)(happy-dom@21.0.4)(typescript@6.0.3)(yaml@2.9.1)
+
   examples/todo-devtools:
     dependencies:
       '@forguncy-react-workspace/runtime':

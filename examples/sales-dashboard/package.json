@@ -1,0 +1,20 @@
+{
+  "name": "@examples/sales-dashboard",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "fgc-cell build",
+    "plan": "fgc-cell plan",
+    "sync": "fgc-cell sync"
+  },
+  "dependencies": {
+    "@forguncy-react-workspace/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@forguncy-react-workspace/cell-project": "workspace:*",
+    "@forguncy-react-workspace/core": "workspace:*",
+    "@forguncy-react-workspace/dev-harness": "workspace:*",
+    "vite-plus": "1.7.0"
+  }
+}
