@@ -36,7 +36,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目上手入口�
 **运行环境与设计器连接（与起点叠加生效）：**
 
 - **源码仓库**：按根 README 安装 workspace 依赖，在项目目录运行 `pnpm build` / `plan` / `sync`（及 `vp dev`）。
-- **独立项目**：用 `fgc-cell --help` 确认 CLI，缺失时执行 `npm install -g fgc-cell@preview`；需 `vp dev` 或仓库工具包时从源码 workspace 示例开始。
+- **独立项目**：首次安装或升级时执行 `npm install -g fgc-cell@preview --prefer-online`。如指定刚发布的版本，先用 `npm view fgc-cell@preview version --prefer-online --registry=https://registry.npmjs.org/` 核对，标签就绪后执行 `npm install -g fgc-cell@<目标版本> --registry=https://registry.npmjs.org/`，再用 `npm ls -g fgc-cell --depth=0` 验证；需 `vp dev` 或仓库工具包时从源码 workspace 示例开始。
 - **无设计器连接**（无已授权设计器会话或 `--port` 模块）：仅运行本地开发（若可用）、`build` 与离线 `plan`（自定义项目仅跑本地预览与构建），到此为止并如实报告；不编造 `--port` 跑 `sync`。
 
 ## 3. 标准项目工作流
