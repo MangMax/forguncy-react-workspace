@@ -242,6 +242,9 @@ importers:
       '@forguncy-react-workspace/mcp-sync':
         specifier: workspace:*
         version: link:../mcp-sync
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
     devDependencies:
       '@types/react':
         specifier: 19.2.7

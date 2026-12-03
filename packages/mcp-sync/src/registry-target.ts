@@ -152,7 +152,7 @@ export function syncCellInput(
 }
 
 /** One planned sync: the declared Cell id plus everything `planCellSync` needs. */
-export interface CellSyncTargetPlan extends Pick<PlanCellSyncOptions, "artifact" | "decisions" | "deployed"> {
+export interface CellSyncTargetPlan extends Pick<PlanCellSyncOptions, "artifact" | "decisions" | "deployed" | "checkExtensionAssets"> {
   readonly cellId: string;
   readonly listings?: PlanCellSyncOptions["listings"];
   /**
@@ -202,6 +202,7 @@ export function planCellSyncTargets(
       target: resolvedTarget.target,
       artifact: plan.artifact,
       decisions: plan.decisions,
+      ...(plan.checkExtensionAssets === undefined ? {} : { checkExtensionAssets: plan.checkExtensionAssets }),
       deployed: plan.deployed,
       ...(plan.listings === undefined ? {} : { listings: plan.listings }),
       // The project's own mapping set (#87), unless the caller supplied one explicitly.

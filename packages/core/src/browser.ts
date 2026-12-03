@@ -184,6 +184,8 @@ export {
   ExtensionExternalContractError,
   assertExtensionExternalContract,
   auditExtensionLibraryMetadata,
+  isExtensionGlobalName,
+  isExtensionLibraryId,
   createExtensionExternalDiagnostic,
   extensionExternalDiagnosticRule,
   extensionInterceptedModuleIds,

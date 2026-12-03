@@ -46,6 +46,14 @@
 
 import type { ExtensionLibraryListing, FrontendLibraryReference, NormalizedCellBindings } from "@forguncy-react-workspace/core";
 
+/** Explicit project-level ZIP upload. Cell sync ports can omit this capability. */
+export interface ExtensionUploadPort {
+  uploadFrontendLibrary(request: { libraryId: string; packageFilePath: string; replaceVersion?: string }): Promise<{
+    requiresRegenerate: boolean;
+    warnings: readonly string[];
+  }>;
+}
+
 // ---------------------------------------------------------------------------
 // api.app.listFrontendLibraries
 // ---------------------------------------------------------------------------
