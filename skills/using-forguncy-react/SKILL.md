@@ -20,7 +20,10 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目上手入口�
 
 - **协作工程改名、签出失败或签入列表异常** → [协作工程的改名与签入](references/collaboration.md)。
 
-接管页面新增扩展、恢复缺包或升级共享库时，按[项目扩展资产](references/extension-assets.md)维护来源、ZIP 与消费页面。
+- **标准前端扩展 ZIP**：登记项目自管或外部引用，恢复缺包、升级前核对共享范围。见[项目扩展资产](references/extension-assets.md)。
+- **多文件预览器、独立 Worker 或 WASM**：需要按 URL 加载配套文件时，见[版本化静态资源](references/static-assets.md)。
+
+先用 `fgc-cell --help` 确认所需子命令。已发布版本缺少命令时，使用包含该命令的源码仓 CLI，或等待对应版本发布。
 
 ## 2. 识别起点、环境与连接
 

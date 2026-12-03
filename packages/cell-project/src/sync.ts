@@ -41,6 +41,7 @@ import type {
 
 import { cellLockOf } from "./project.ts";
 import type { ProjectBuild } from "./build.ts";
+import { staticPreflight } from "./static-preflight.ts";
 import { cellAssetRequirements, formatAssetStatuses, projectAssetStatuses, projectExtensionAssets } from "./extension-asset-status.ts";
 import type { ProjectExtensionAssetStatus } from "./extension-asset-status.ts";
 import { requireCompiledCells } from "./compiled-cells.ts";
@@ -84,6 +85,7 @@ export interface ProjectSyncReport {
 }
 
 export interface SyncProjectOptions {
+  readonly userFile?: string;
   readonly port: ForguncySyncPort;
   /** How to describe the port in the report — a designer URL, or "recording port". */
   readonly portDescription?: string;
@@ -204,6 +206,8 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
   const cells = compiledCells(build);
   const registry = build.project.registry;
 
+  const preflight = staticPreflight(build.project.root, cells.map(cell => cell.cellId), options.userFile, true);
+  if (preflight.errors.length) throw new Error(preflight.errors.join("\n"));
   const assets = projectExtensionAssets(build.project.root);
   const report = await executeCellSyncBatch(
     registry,
