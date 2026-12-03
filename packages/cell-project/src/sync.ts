@@ -41,6 +41,8 @@ import type {
 
 import { cellLockOf } from "./project.ts";
 import type { ProjectBuild } from "./build.ts";
+import { cellAssetRequirements, formatAssetStatuses, projectAssetStatuses, projectExtensionAssets } from "./extension-asset-status.ts";
+import type { ProjectExtensionAssetStatus } from "./extension-asset-status.ts";
 import { requireCompiledCells } from "./compiled-cells.ts";
 
 /** One target's outcome, in the report's vocabulary. */
@@ -70,6 +72,7 @@ export interface SyncedCellReport {
 
 /** What one explicit sync did. */
 export interface ProjectSyncReport {
+  readonly extensionAssets: readonly ProjectExtensionAssetStatus[];
   readonly root: string;
   readonly portDescription: string;
   /** Targets this batch is known to have changed. */
@@ -201,6 +204,7 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
   const cells = compiledCells(build);
   const registry = build.project.registry;
 
+  const assets = projectExtensionAssets(build.project.root);
   const report = await executeCellSyncBatch(
     registry,
     cells.map(cell => ({
@@ -210,6 +214,7 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
       // `(packageName, cellTarget)`, and the artifact was compiled against exactly this list.
       decisions: cellLockOf(build.project, cell.cellId).decisions,
       port: options.port,
+      ...cellAssetRequirements(build.project, cell.cellId, assets),
       // The binding declaration the registry carries (#178). Passed per Cell so the sync takes over
       // exactly the declared fields; the batch executor defaults to this same registry value, so an
       // explicit pass here is what keeps the two reading the one declaration.
@@ -231,6 +236,8 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
     uncertain: report.uncertainTargets.map(cellTargetLabel),
     stoppedEarly: report.stoppedEarly,
     cells: report.outcomes.map(outcome => outcomeOf(outcome)),
+    extensionAssets: projectAssetStatuses(assets, build.project, cells, new Map(report.outcomes.flatMap(outcome =>
+      outcome.kind === "run" ? [[outcome.cellId, outcome.run.plan] as const] : []))),
   };
 }
 
@@ -242,6 +249,7 @@ export function formatProjectSyncReport(report: ProjectSyncReport): string {
     "",
   ];
 
+  lines.push(...formatAssetStatuses(report.extensionAssets));
   for (const cell of report.cells) {
     lines.push(`Cell ${cell.cellId} -> ${cell.label}: ${cell.status}${cell.mutated ? " (project changed)" : ""}`);
     if (cell.runtimeUrl !== null) {

@@ -20,6 +20,8 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目上手入口�
 
 - **协作工程改名、签出失败或签入列表异常** → [协作工程的改名与签入](references/collaboration.md)。
 
+接管页面新增扩展、恢复缺包或升级共享库时，按[项目扩展资产](references/extension-assets.md)维护来源、ZIP 与消费页面。
+
 ## 2. 识别起点、环境与连接
 
 先定位目标工程：扫描当前目录与仓库内的 `forguncy.config.{ts,mts,mjs,js}`、项目 README 与 `package.json`（含 `.fgc-cell/` 等可选隐藏目录，跳过依赖和构建产物）。命中多个项目时按目标页面与单元格匹配，仍无法区分再询问。

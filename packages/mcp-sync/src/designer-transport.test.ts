@@ -909,7 +909,8 @@ describe("a refused or unreadable answer", () => {
           globalName: "TanStackQuery",
           exists: true,
           typeDefinitionAvailable: true,
-          integrity: "sha256:…",
+          version: "1.2.3",
+          integrity: "sha256-Zml4dHVyZQ==",
         },
       ]),
     );
@@ -922,6 +923,8 @@ describe("a refused or unreadable answer", () => {
         globalName: "TanStackQuery",
         exists: true,
         typeDefinitionAvailable: true,
+        version: "1.2.3",
+        integrity: "sha256-Zml4dHVyZQ==",
       },
     ]);
   });

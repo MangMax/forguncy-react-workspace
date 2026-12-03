@@ -55,12 +55,16 @@ import {
   planProjectAgainstPort,
   syncProject,
 } from "./index.ts";
+import { restoreExtension } from "./restore-extension.ts";
 
 const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/forguncy-react-workspace#试用全局-cli";
 
 const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell project.
 
 ${QUICKSTART}
+
+  fgc-cell restore-extension --library <id> --port <module> [--replace-version <installed-version>] [--project <dir>] [--json]
+      Restore a repository-managed ZIP. Replacement requires the observed installed version.
 
   fgc-cell install-skill [--project <dir>]
       Install using-forguncy-react in the project's .agents/skills directory.
@@ -101,7 +105,7 @@ interface ParsedArguments {
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
-const VALUE_OPTIONS = new Set(["project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run"]);
+const VALUE_OPTIONS = new Set(["library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run"]);
 
 /**
  * The options each verb actually reads. An option another verb owns is refused rather than
@@ -109,6 +113,7 @@ const VALUE_OPTIONS = new Set(["project", "out", "port", "overwrite", "on-transp
  * caller asked, which is the same fail-open shape as a misspelt flag — with a valid spelling.
  */
 const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  "restore-extension": new Set(["library", "replace-version", "port", "project", "json", "help"]),
   build: new Set(["project", "out", "json", "help"]),
   plan: new Set(["project", "port", "overwrite", "restore", "restore-all", "json", "help"]),
   sync: new Set(["project", "port", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
@@ -369,7 +374,7 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   }
   const project = requireValueProject(options);
   const pending: { target: string; source: Buffer }[] = [];
-  for (const file of ["references/collaboration.md", "SKILL.md"]) {
+  for (const file of ["references/collaboration.md", "references/extension-assets.md", "SKILL.md"]) {
     const path = `skills/using-forguncy-react/${file}`;
     const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
       if (error.code !== "ENOENT") throw error;
@@ -423,6 +428,18 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     switch (parsed.command) {
+      case "restore-extension": {
+        enforceCommandOptions("restore-extension", parsed.options);
+        const root = resolve(requireValueProject(parsed.options));
+        const libraryId = requireValue(parsed.options, "library");
+        const port = await loadPort(requireValue(parsed.options, "port"), root);
+        const previous = parsed.options["replace-version"];
+        const report = await restoreExtension(root, libraryId, port, typeof previous === "string" ? previous : undefined);
+        if (parsed.options.json) printJson(report);
+        else process.stdout.write([report.libraryId + "@" + report.version + ": " + report.status, ...report.warnings,
+          ...(report.requiresRegenerate ? ["Regenerate the project and verify in a new page session."] : [])].join("\n") + "\n");
+        return 0;
+      }
       case "install-skill":
         return await runInstallSkill(parsed.options);
       case "build":

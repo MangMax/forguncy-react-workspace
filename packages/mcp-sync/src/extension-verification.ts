@@ -59,7 +59,28 @@ import type { SyncDiagnostic } from "./diagnostics.ts";
  */
 export type ExtensionVerificationStatus = "stated" | "unstated";
 
+export interface ExtensionAssetCheck {
+  readonly libraryId: string;
+  readonly status: "offline" | "ready" | "missing" | "mismatch" | "undeclared";
+  readonly installedVersion: string | null;
+  readonly detail: string;
+}
+
+const ASSET_DIAGNOSTICS = {
+  missing: "missing-extension",
+  mismatch: "extension-identity-mismatch",
+  undeclared: "extension-decision-unusable",
+  offline: null,
+  ready: null,
+} as const satisfies Record<ExtensionAssetCheck["status"], SyncDiagnostic["code"] | null>;
+
 export interface VerifyExtensionReferencesOptions {
+  /** Additional project requirements, checked against the same listing as the mapping audit. */
+  readonly checkExtensionAssets?: (
+    references: readonly string[],
+    listings: readonly ExtensionLibraryListing[] | undefined,
+    diagnostics: readonly SyncDiagnostic[],
+  ) => readonly ExtensionAssetCheck[];
   /** The artifact about to be written. Its references are half of the comparison. */
   readonly artifact: CompileCellResult;
   /** The decisions the artifact was compiled against. The other half. */
@@ -90,6 +111,7 @@ export interface VerifyExtensionReferencesOptions {
 
 export interface ExtensionReferenceVerification {
   readonly verification: ExtensionVerificationStatus;
+  readonly assets: readonly ExtensionAssetCheck[];
   /** The library ids the artifact declares, in the order it declares them. */
   readonly references: readonly string[];
   /** The library ids the artifact's own decisions imply, canonically ordered. */
@@ -157,7 +179,14 @@ export function verifyExtensionReferences(
     diagnostics.push(syncDiagnosticFromExtensionAudit(diagnostic));
   }
 
+  const assets = options.checkExtensionAssets?.(references, options.listings, diagnostics) ?? [];
+  for (const check of assets) {
+    const code = ASSET_DIAGNOSTICS[check.status];
+    if (code) diagnostics.push(createSyncDiagnostic(code, check.libraryId, { detail: check.detail }));
+  }
+
   return {
+    assets,
     verification: plan.metadata,
     references,
     expected,

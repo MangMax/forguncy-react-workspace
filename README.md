@@ -238,6 +238,8 @@ export default defineForguncyConfig({
 
 判断顺序是先归属、再选包：能力属于活字格（页面路由、跨 Cell 业务状态、权限、数据源）就交回宿主；只有单元格局部 UI 的能力才进入选型。不要在 Cell 里重建应用路由、第二套全局业务 Store、权限系统或第二份业务数据源。
 
+采用项目级扩展管理时，在 `forguncy.config.*` 旁提交 `extensions/assets.json` 和项目负责的 ZIP。用 `fgc-cell plan --port ./port.mjs` 查看版本与消费页面，用 `fgc-cell restore-extension --library <id> --port ./port.mjs` 恢复缺失包，再同步单元格。[清单示例与升级流程](skills/using-forguncy-react/references/extension-assets.md)
+
 ## CSS 与静态资源：v1 的封闭支持集合
 
 `import "./panel.css"`、`import logo from "./logo.svg"` 在 `vp dev` 与 Cell 产物里**含义相同**：内联进那个自包含脚本，不生成兄弟文件、不猜目录、不暗中请求 CDN。

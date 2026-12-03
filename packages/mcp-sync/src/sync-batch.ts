@@ -245,6 +245,7 @@ export async function executeCellSyncBatch(
         target: ref.target,
         artifact: planOptions.artifact,
         decisions: planOptions.decisions,
+        ...(planOptions.checkExtensionAssets === undefined ? {} : { checkExtensionAssets: planOptions.checkExtensionAssets }),
         port: planOptions.port,
         // The project's normalized mapping set, unless the caller supplied one explicitly (#87) —
         // the same rule `planCellSyncTargets` applies, for the same reason: the batch's registry is

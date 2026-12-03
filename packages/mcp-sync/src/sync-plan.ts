@@ -236,6 +236,7 @@ export interface PlanCellSyncOptions extends SyncCellInput {
   readonly deployed: DeployedCellState;
   /** What `api.app.listFrontendLibraries` returned, when the caller has it. */
   readonly listings?: readonly ExtensionLibraryListing[];
+  readonly checkExtensionAssets?: Parameters<typeof verifyExtensionReferences>[0]["checkExtensionAssets"];
   /**
    * The extension mapping table to audit against.
    *
@@ -357,6 +358,7 @@ export function planCellSync(options: PlanCellSyncOptions): CellSyncPlan {
   const extensionVerification = verifyExtensionReferences({
     artifact,
     decisions: options.decisions,
+    ...(options.checkExtensionAssets === undefined ? {} : { checkExtensionAssets: options.checkExtensionAssets }),
     ...(options.listings === undefined ? {} : { listings: options.listings }),
     ...(options.mappings === undefined ? {} : { mappings: options.mappings }),
   });

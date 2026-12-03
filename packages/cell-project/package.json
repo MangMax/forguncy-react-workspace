@@ -30,7 +30,8 @@
     "@forguncy-react-workspace/core": "workspace:*",
     "@forguncy-react-workspace/dependency-resolver": "workspace:*",
     "@forguncy-react-workspace/dev-harness": "workspace:*",
-    "@forguncy-react-workspace/mcp-sync": "workspace:*"
+    "@forguncy-react-workspace/mcp-sync": "workspace:*",
+    "fflate": "0.8.3"
   },
   "exports": {
     ".": "./src/index.ts",
