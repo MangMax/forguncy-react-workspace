@@ -367,24 +367,32 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   if (Object.keys(options).some(name => name !== "project")) {
     throw new UsageError("install-skill accepts only --project <dir>.");
   }
-  const path = "skills/using-forguncy-react/SKILL.md";
-  const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
-    if (error.code !== "ENOENT") throw error;
-    return readFile(new URL(`../../../${path}`, import.meta.url));
-  });
   const project = requireValueProject(options);
-  const target = resolve(project, ".agents", path);
-  await mkdir(resolve(target, ".."), { recursive: true });
-  try {
-    await writeFile(target, source, { flag: "wx" });
-    process.stdout.write(`Installed ${target}\n`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if (!(await readFile(target)).equals(source)) {
-      throw new UsageError(`A different Skill already exists at ${target}.`);
-    }
-    process.stdout.write(`Already installed: ${target}\n`);
+  const pending: { target: string; source: Buffer }[] = [];
+  for (const file of ["references/collaboration.md", "SKILL.md"]) {
+    const path = `skills/using-forguncy-react/${file}`;
+    const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return readFile(new URL(`../../../${path}`, import.meta.url));
+    });
+    const target = resolve(project, ".agents", path);
+    const existing = await readFile(target).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (existing && !existing.equals(source)) throw new UsageError(`A different Skill already exists at ${target}.`);
+    if (!existing) pending.push({ target, source });
   }
+  for (const { target, source } of pending) {
+    await mkdir(resolve(target, ".."), { recursive: true });
+    try {
+      await writeFile(target, source, { flag: "wx" });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !(await readFile(target)).equals(source)) throw error;
+    }
+  }
+  const entry = resolve(project, ".agents/skills/using-forguncy-react/SKILL.md");
+  process.stdout.write(`${pending.length ? "Installed" : "Already installed:"} ${entry}\n`);
   return 0;
 }
 
