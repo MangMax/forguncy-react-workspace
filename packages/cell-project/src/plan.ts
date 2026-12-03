@@ -48,8 +48,12 @@ import type {
 
 import { cellLockOf, deploymentWithheldOf } from "./project.ts";
 import type { CellBindingsReport, ProjectBuild } from "./build.ts";
+import { cellAssetRequirements, formatAssetStatuses, projectAssetStatuses, projectExtensionAssets } from "./extension-asset-status.ts";
+import type { ProjectExtensionAssetStatus } from "./extension-asset-status.ts";
 import { requireCompiledCells } from "./compiled-cells.ts";
 import type { CompiledCell } from "./compiled-cells.ts";
+import { formatStaticAsset, staticPreflight } from "./static-preflight.ts";
+import type { StaticAssetReport } from "./static-assets.ts";
 
 // Re-exported so the package's surface is unchanged: the refusal a caller catches is still the one
 // this package has always raised, now declared beside the guard that throws it (#157).
@@ -99,6 +103,9 @@ export interface PlannedCellSync {
 
 /** The plan's report. */
 export interface ProjectSyncPlanReport {
+  readonly staticAssets: readonly StaticAssetReport[];
+  readonly staticAssetErrors: readonly string[];
+  readonly extensionAssets: readonly ProjectExtensionAssetStatus[];
   readonly root: string;
   /** `offline` made no call; `connected` read the listing and each target, and wrote nothing. */
   readonly mode: "offline" | "connected";
@@ -120,6 +127,7 @@ export interface ProjectPlan {
 }
 
 export interface PlanProjectOptions {
+  readonly userFile?: string;
   /**
    * What to do about a target that already holds content this flow did not write.
    *
@@ -248,6 +256,7 @@ function planAll(
     artifacts.map(cell => cell.cellId),
   );
 
+  const assets = projectExtensionAssets(build.project.root);
   const plans = planCellSyncTargets(
     registry,
     artifacts.map((cell): CellSyncTargetPlan => ({
@@ -255,29 +264,35 @@ function planAll(
       artifact: cell.artifact,
       decisions: decisionsOf(build, cell.cellId),
       deployed: deployed(cell.cellId),
+      ...cellAssetRequirements(build.project, cell.cellId, assets),
       ...(listings === undefined ? {} : { listings }),
       ...(options.overwrite === undefined ? {} : { overwrite: options.overwrite }),
     })),
   );
 
-  const reports = plans.map((plan, index) => {
-    const cellId = artifacts[index]?.cellId ?? plan.target.cell;
-    return reportOf(build, plan, cellId, targetStateRead(cellId));
+  const cellPlans = plans.map((plan, index) => ({ cellId: artifacts[index]?.cellId ?? plan.target.cell, plan }));
+  const preflight = staticPreflight(build.project.root, artifacts.map(cell => cell.cellId), options.userFile, listings !== undefined);
+  const reports = cellPlans.map(({ cellId, plan }) => {
+    const report = reportOf(build, plan, cellId, targetStateRead(cellId));
+    return preflight.errors.length ? { ...report, wouldWrite: false, heldBecause: "Project static asset preflight failed." } : report;
   });
 
   const report: ProjectSyncPlanReport = {
+    staticAssets: preflight.rows,
+    staticAssetErrors: preflight.errors,
     root: build.project.root,
     mode: listings === undefined ? "offline" : "connected",
     portDescription: null,
     hasLock: build.project.hasLock,
     cells: reports,
+    extensionAssets: projectAssetStatuses(assets, build.project, artifacts, new Map(cellPlans.map(({ cellId, plan }) => [cellId, plan]))),
     writable: reports.filter(cell => cell.wouldWrite).map(cell => cell.cellId),
     held: reports
       .filter(cell => !cell.wouldWrite)
       .map(cell => ({ cellId: cell.cellId, reason: cell.heldBecause ?? "held" })),
   };
 
-  return { project: build, plans: plans.map((plan, index) => ({ cellId: artifacts[index]?.cellId ?? plan.target.cell, plan })), report };
+  return { project: build, plans: cellPlans, report };
 }
 
 /**
@@ -364,6 +379,8 @@ export function formatProjectSyncPlan(report: ProjectSyncPlanReport): string {
     "",
   ];
 
+  lines.push(...report.staticAssets.map(formatStaticAsset), ...report.staticAssetErrors);
+  lines.push(...formatAssetStatuses(report.extensionAssets));
   for (const cell of report.cells) {
     lines.push(
       `Cell ${cell.cellId} -> ${cell.label}: ${cell.wouldWrite ? "WOULD WRITE" : "held"}${cell.gate === "ready" ? "" : ` (gate: ${cell.gate})`}`,

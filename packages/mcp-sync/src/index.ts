@@ -17,7 +17,7 @@ export type { SyncCellInput } from "./target.ts";
 export { planCellSyncTargets, resolveCellSyncTargets } from "./registry-target.ts";
 export type { CellSyncTargetPlan } from "./registry-target.ts";
 export { FORGUNCY_SYNC_PORT_METHODS } from "./port.ts";
-export type { ForguncySyncPort } from "./port.ts";
+export type { ExtensionUploadPort, ForguncySyncPort } from "./port.ts";
 export { fingerprintArtifact } from "./fingerprint.ts";
 export type { CellDivergence, CellOverwritePolicy, CellWriteAction, DeployedCellState } from "./divergence.ts";
 export { formatCellSyncPlan, planCellSync, planSetCellsDispatch } from "./sync-plan.ts";

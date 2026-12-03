@@ -5,6 +5,10 @@ description: 活字格 ReactCellType 前端扩展包打包专家。把一个浏�
 
 # 活字格 ReactCellType 前端扩展包打包专家
 
+## 项目交付
+
+制作标准 ZIP 后，按 `using-forguncy-react` 的「项目扩展资产」登记来源、版本、摘要和消费单元格；已有工程扩展可登记为外部引用。若运行时还要按相对 URL 加载独立 Worker、WASM 或分块脚本，改走同一入口的「版本化静态资源」，将整组文件部署到 `UserFile/fgc-cell/assets/<id>/<version>/`。
+
 ## 触发与边界
 
 接：为某类库生成或更新前端扩展包（含只说"想在活字格里用这个库"）；生成/修 manifest.json、bundle.js、types.d.ts；打标准 ZIP；扩展包排障（CodeEditor 无补全、预览报全局变量不存在、Invalid hook call、CSS 丢失、包超限、覆盖上传未生效）。

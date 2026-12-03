@@ -65,6 +65,7 @@ import type { ExtensionLibraryListing } from "@forguncy-react-workspace/core";
 import { bindingWriteInstructions } from "./bindings-sync.ts";
 import { REACT_CELL_TYPE_READ_BACK_NAMES } from "./port.ts";
 import type {
+  ExtensionUploadPort,
   ForguncySyncPort,
   GeneratedPage,
   IssuedSetCellsRequest,
@@ -324,10 +325,33 @@ const GENERATE_PROJECT_SCRIPT = [
  * than breaking it: it branches on `typeof api.app.<name>`, which is a fact about *which build
  * is answering* rather than about the caller's input. It is a fixed script.
  */
-export function createDesignerSyncPort(options: DesignerSyncPortOptions): ForguncySyncPort {
+export function createDesignerSyncPort(options: DesignerSyncPortOptions): ForguncySyncPort & ExtensionUploadPort {
   const { callTool } = options;
 
   return {
+    async uploadFrontendLibrary(request) {
+      const response = await callTool(DESIGNER_EXECUTE_TOOL, {
+        title: "restore project frontend library",
+        permissionMode: "safeWriteAuto",
+        code: scriptFor({ request }, [
+          "if (request.replaceVersion !== undefined) {",
+          "  const listed = await api.app.listFrontendLibraries({});",
+          "  const current = (Array.isArray(listed) ? listed : listed.libraries).find(item => item.id === request.libraryId);",
+          "  if (current?.version !== request.replaceVersion) throw new Error('Installed extension changed before replacement.');",
+          "}",
+          "return await api.app.uploadFrontendLibrary({ packageFilePath: request.packageFilePath, overwrite: request.replaceVersion !== undefined });",
+        ].join("\n")),
+      });
+      const result = valueOf(resultOf(response, "uploadFrontendLibrary"), "uploadFrontendLibrary");
+      if (result.runtimeFileSynchronized !== true || typeof result.requiresRegenerate !== "boolean") {
+        throw new Error("The designer did not confirm runtime file synchronization for " + request.libraryId);
+      }
+      return {
+        requiresRegenerate: result.requiresRegenerate,
+        warnings: Array.isArray(result.warnings) ? result.warnings.map(String) : [],
+      };
+    },
+
     // api.app.listFrontendLibraries
     async listFrontendLibraries(request: ListFrontendLibrariesRequest): Promise<ListFrontendLibrariesResult> {
       const response = await callTool(DESIGNER_EXECUTE_TOOL, {
@@ -340,6 +364,8 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
       return arrayOf(listed, "listFrontendLibraries").map(entry => ({
         id: stringField(entry, "id", "listFrontendLibraries"),
         ...(typeof entry.name === "string" ? { name: entry.name } : {}),
+        ...(typeof entry.integrity === "string" ? { integrity: entry.integrity } : {}),
+        ...(typeof entry.version === "string" ? { version: entry.version } : {}),
         globalName: stringField(entry, "globalName", "listFrontendLibraries"),
         ...(typeof entry.exists === "boolean" ? { exists: entry.exists } : {}),
         ...(typeof entry.typeDefinitionAvailable === "boolean"

@@ -66,6 +66,8 @@ import type { ForguncySyncPort } from "@forguncy-react-workspace/mcp-sync";
 import {
   buildProject,
   compileProject,
+  formatProjectSyncPlan,
+  formatProjectSyncReport,
   planProject,
   planProjectAgainstPort,
   ProjectPlanError,
@@ -1101,6 +1103,63 @@ function readOnlyPort(): ForguncySyncPort {
 }
 
 describe("local / mock MCP port — build, plan and sync from the public entrypoint", () => {
+  it("gates each referenced asset on the catalog read for that Cell and reports every affected target", async () => {
+    const root = standaloneRoot("asset-plan");
+    cpSync(extension.root, root, { recursive: true });
+    writeFileSync(join(root, "forguncy.config.ts"), standaloneExtensionConfig(true));
+    const build = await compileProject({ root, write: false });
+    expectCompiled(build);
+    const asset = { libraryId: "example-chart-panel", version: "1.0.0", ownership: "external" };
+    const listing = { id: asset.libraryId, globalName: "ExampleChartPanel", version: asset.version };
+    const { port, writes } = recordingDesignerPort();
+    mkdirSync(join(root, "extensions"));
+    const manifest = join(root, "extensions", "assets.json");
+    writeFileSync(manifest, JSON.stringify({ assets: [asset, { ...asset, libraryId: "unreferenced" }] }));
+
+    const offline = planProject(build).report;
+    expect(offline.extensionAssets.map(row => row.status)).toEqual(["offline", "unreferenced"]);
+    expect(offline.extensionAssets[0]?.affectedCells.map(cell => [cell.cellId, cell.cell])).toEqual([["chartA", "B2"], ["chartB", "C3"]]);
+    expect(offline.extensionAssets[1]?.affectedCells).toEqual([]);
+
+    const missing = await planProjectAgainstPort(build, { port });
+    expect(missing.report.extensionAssets[0]?.status).toBe("missing");
+    expect(missing.report.writable).toEqual([]);
+    expect(formatProjectSyncPlan(missing.report)).toContain("Provision external library example-chart-panel 1.0.0");
+    const connected = { ...port, listFrontendLibraries: async () => [listing] };
+    const ready = await planProjectAgainstPort(build, { port: connected });
+    expect(ready.report.writable).toEqual(["chartA", "chartB"]);
+    expect(ready.report.extensionAssets[0]?.status).toBe("ready");
+    expect(writes).toHaveLength(0);
+
+    let reads = 0;
+    const run = await syncProject(build, { port: {
+      ...port,
+      listFrontendLibraries: async () => [++reads === 1 ? listing : { ...listing, version: "0.9.0" }],
+    } });
+    expect(writes.map(write => write.cell)).toEqual(["B2"]);
+    expect(run.cells.map(cell => cell.status)).toEqual(["written", "refused"]);
+    expect(run.extensionAssets.map(row => [row.status, row.affectedCells.map(cell => cell.cell)])).toEqual([
+      ["ready", ["B2"]], ["mismatch", ["C3"]], ["unreferenced", []],
+    ]);
+    expect(formatProjectSyncReport(run)).toContain("chartB (");
+
+    const wrongGlobal = await planProjectAgainstPort(build, { port: {
+      ...port, listFrontendLibraries: async () => [{ ...listing, globalName: "OtherGlobal" }],
+    } });
+    expect(wrongGlobal.report.extensionAssets[0]?.status).toBe("mismatch");
+    expect(wrongGlobal.report.writable).toEqual([]);
+    writeFileSync(manifest, JSON.stringify({ assets: [{ ...asset, version: "2.0.0" }] }));
+    const lockMismatch = planProject(build).report;
+    expect(lockMismatch.extensionAssets[0]?.detail).toContain("lock for @example/chart-panel requires 1.0.0");
+    expect(lockMismatch.extensionAssets[0]?.status).toBe("mismatch");
+
+    writeFileSync(manifest, JSON.stringify({ assets: [] }));
+    const undeclared = await syncProject(build, { port: connected, overwrite: "force" });
+    expect(undeclared.extensionAssets[0]?.status).toBe("undeclared");
+    expect(undeclared.cells.map(cell => cell.status)).toEqual(["refused", "refused"]);
+    expect(writes.map(write => write.cell)).toEqual(["B2"]);
+  }, CASE_TIMEOUT_MS);
+
   it("local: a repeated build is byte-identical and a plan writes nothing", async () => {
     const buildRoot = copyRoot(main.root, "build");
     const first = await buildProject({ root: buildRoot });

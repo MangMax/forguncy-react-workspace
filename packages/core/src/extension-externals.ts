@@ -146,6 +146,10 @@ export interface ExtensionLibraryListing {
    * audit unable to say which of the two strings a caller had used.
    */
   readonly name?: string;
+  /** The installed package version, when reported by the designer. */
+  readonly version?: string;
+  /** Subresource integrity of the installed runtime bundle, when supplied. */
+  readonly integrity?: string;
   /** `listFrontendLibraries[].globalName` — the page global the bundle publishes. */
   readonly globalName: string;
   /** `listFrontendLibraries[].exists` — whether the runtime bundle file is present. */

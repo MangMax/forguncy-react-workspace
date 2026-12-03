@@ -44,6 +44,7 @@ import {
   syncProject,
 } from "./index.ts";
 import type { ProjectBuild } from "./index.ts";
+import { deployStaticAsset, recordStaticAsset } from "./static-assets.ts";
 
 /**
  * Every case here runs a real project build (registry, install-graph read, Rolldown compile), so
@@ -198,6 +199,27 @@ describe("the per-Cell lock view lists each package once, with today's labels", 
     // that once on top of the compile; the suite default is shorter than that under load.
   }, CASE_TIMEOUT_MS);
 });
+
+it("holds connected writes until the consuming Cell's static release is present and intact", async () => {
+  const root = trivialProject("static-release", PLAIN_APP);
+  const asset = join(root, "assets", "viewer");
+  const userFile = join(root, "UserFile");
+  mkdirSync(join(asset, "dist"), { recursive: true });
+  mkdirSync(userFile);
+  writeFileSync(join(asset, "asset.json"), JSON.stringify({ version: "1", entry: "index.html", cells: ["plain"] }));
+  writeFileSync(join(asset, "dist", "index.html"), "preview");
+  await recordStaticAsset(root, "viewer");
+  const build = await compileProject({ root, write: false });
+  const port = portReading(async () => ({ kind: "blank" }));
+  const connected = { port, portDescription: "blank", userFile };
+  expect(planProject(build).report.staticAssets[0]?.status).toBe("local-only");
+  expect((await planProjectAgainstPort(build, connected)).report.writable).toEqual([]);
+  await expect(syncProject(build, { port })).rejects.toThrow("--user-file");
+  await deployStaticAsset(root, "viewer", userFile);
+  expect((await planProjectAgainstPort(build, connected)).report.writable).toEqual(["plain"]);
+  writeFileSync(join(userFile, "fgc-cell", "assets", "viewer", "1", "index.html"), "changed");
+  await expect(syncProject(build, connected)).rejects.toThrow("SHA-256 mismatch");
+}, CASE_TIMEOUT_MS);
 
 describe("plan classifies a read target the way sync does", () => {
   let build: ProjectBuild;
