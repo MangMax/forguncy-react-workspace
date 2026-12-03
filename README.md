@@ -53,10 +53,12 @@
 使用 Node.js 24 或更新版本，从 npm 全局安装 CLI。在业务项目目录安装配套 Skill：
 
 ```bash
-npm install -g fgc-cell@preview
+npm install -g fgc-cell@preview --prefer-online
 fgc-cell install-skill
 fgc-cell --help
 ```
+
+升级 CLI 使用同一条安装命令。验收刚发布的版本时，先用 `npm view fgc-cell@preview version --prefer-online --registry=https://registry.npmjs.org/` 核对标签。显示目标版本后，按该版本号安装并用 `npm ls -g fgc-cell --depth=0` 核对本机版本。
 
 Skill 安装到项目的 `.agents/skills/using-forguncy-react/SKILL.md`。也可以使用 `fgc-cell install-skill --project ./my-project` 指定项目。
 
