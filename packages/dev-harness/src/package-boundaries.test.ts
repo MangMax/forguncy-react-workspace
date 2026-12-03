@@ -624,11 +624,13 @@ const PINNED_SURFACE: Readonly<Record<(typeof SURFACE_PACKAGES)[number], PinnedS
       "localDevAlignmentChecks",
       "localDevRealRuntimeOwedChecks",
       "localDevVersionFieldIsBrowserObserved",
+      "applyCellTypography",
       "resolveCellFixtureOptions",
       "runtimeFacade",
     ],
     types: [
       "CellFixtureContext",
+      "CellTypography",
       "ForguncyCellMethod",
       "ForguncyCurrentUser",
       "ForguncyEventFiring",

@@ -1149,3 +1149,4 @@ export {
   uninstallRuntimeFacadeProvider,
 } from "./provider.ts";
 export type { RuntimeFacadeProviderState, RuntimeFacadeResolutionErrorCode } from "./provider.ts";
+export { applyCellTypography, type CellTypography } from "./cell-typography.ts";

@@ -312,3 +312,20 @@ export default defineForguncyConfig({
 **Issue-first / PR-first**：设计与技术 Spec 放在 GitHub Issues；实施计划与依赖关系放在 Issues / Epic Issues；代码通过关联 Issue 的 PR 提交；不维护 `specs/`、`plans/` 文档树；未经真实活字格运行验证的能力不宣称兼容；本地检查与真实运行验证分开报告。
 
 Skill 位于 `.agents/skills/`，支持 Agent Skills 的工具会自动发现；本 README 与 [`AGENTS.md`](AGENTS.md) 都不维护重复的 Skill 清单。更多细节见 [`examples/consumer-project/README.md`](examples/consumer-project/README.md)、[`AGENTS.md`](AGENTS.md)、[#3]、[#99]、[#106]、[#107]。
+
+### Cell 与浮层共享字体
+
+将有授权的字体和含有 `@font-face` 的 CSS 放入活字格工程的 `UserFile/fonts/`。在 Cell 根节点和每个独立 Portal 的内容根节点复用同一个 ref：
+
+```tsx
+import { applyCellTypography } from "@forguncy-react-workspace/runtime";
+
+function typography(element: HTMLElement | null) {
+  if (element) applyCellTypography(element, {
+    fontFamily: '"Project Sans", system-ui, sans-serif',
+    stylesheet: "fonts/font.css",
+  });
+}
+```
+
+例如 `<section ref={typography}>`。同一文档内多个 Cell 共享一次样式表加载。独立 iframe 可在自身入口加载同一份 CSS。本地预览应提供 `/fonts/font.css` 与其相对字体文件，也可用 `previewUrl` 指定本地路径。同步 Cell 后还需随业务工程部署 UserFile。组件可用 `[data-fgc-typography] :where(button, input, select, textarea) { font-family: inherit; }` 统一控件的字体，字号与字重由组件样式规定。验收时在浏览器检查实际渲染字体及所需字重。

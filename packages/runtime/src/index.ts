@@ -61,3 +61,4 @@ export { createMockDataSource, createMockRuntimeFacadeProvider } from "./mock-pr
 export type { MockRuntimeFacadeOptions } from "./mock-provider.ts";
 export { resolveCellFixtureOptions } from "./cell-fixture.ts";
 export type { CellFixtureContext } from "./cell-fixture.ts";
+export { applyCellTypography, type CellTypography } from "./cell-typography.ts";
