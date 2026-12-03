@@ -27,5 +27,4 @@ export {
 export type { CellRegistry, RegisteredCell } from "./cell-registry.ts";
 export { findForguncyConfigFile, loadForguncyConfig } from "./config-loader.ts";
 export type { ForguncyConfigModuleLoader } from "./config-loader.ts";
-export { isExtensionGlobalName, isExtensionLibraryId } from "./extension-externals.ts";
 export { composeCellCompileFingerprint } from "./cell-compile-fingerprint.ts";
