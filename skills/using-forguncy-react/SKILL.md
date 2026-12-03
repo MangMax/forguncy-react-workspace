@@ -15,7 +15,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目上手入口�
 
 动手前先判别专项工作；命中则加载对应 Skill 并遵循其流程，其余继续本入口：
 
-- **引入/评估外部依赖，或处理缺失、失效、过期的依赖决策** → `forguncy-react-dependency-selection`。预览 CLI 不含该专项脚本的独立运行环境，须从已安装依赖的源码仓库运行，并按指引指向目标业务项目。
+- **引入/评估外部依赖，或处理缺失、失效、过期的依赖决策** → `forguncy-react-dependency-selection`。独立项目先在项目中安装与 CLI 同版本的 `fgc-cell`，再运行已安装 Skill 的 `scripts/select_dependency.mjs`。
 - **制作、更新或排障前端扩展包 ZIP（`manifest.json` + `bundle.js` + `types.d.ts`），或 `missing-extension` 需新建扩展** → `forguncy-frontend-library`。
 
 - **协作工程改名、签出失败或签入列表异常** → [协作工程的改名与签入](references/collaboration.md)。
@@ -69,9 +69,8 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目上手入口�
 
 ## 5. 事实源与仓库外回退
 
-优先读取本地事实源：`fgc-cell --help`、根 `README.md`、`AGENTS.md`、`examples/consumer-project/README.md`。向业务项目安装本 Skill 可用 `fgc-cell install-skill`。
+优先读取本地事实源：`fgc-cell --help`、根 `README.md`、`AGENTS.md`、`examples/consumer-project/README.md`。向业务项目安装全部三个 Skill 可用 `fgc-cell install-skill`。
 
 仓库外缺少上述文档或专项 Skill 时，从以下地址获取：
 
 - 主仓库：`https://github.com/MangMax/forguncy-react-workspace`（含上述文档，以及 `.agents/skills/forguncy-react-dependency-selection/` 与 `.agents/skills/forguncy-frontend-library/`）
-- 前端扩展包技能源仓库：`https://github.com/MangMax/forguncy-frontend-library`

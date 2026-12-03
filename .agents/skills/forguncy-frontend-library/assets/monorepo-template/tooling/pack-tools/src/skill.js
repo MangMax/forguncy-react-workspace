@@ -41,7 +41,7 @@ export function resolveSkillRoot(startPath = process.cwd()) {
       "  1. 环境变量 " + ENV_NAME + "\n" +
       "  2. 各级目录的 " + POINTER_FILE + "\n" +
       "  3. 各级目录的 .agents/" + VENDORED_SKILL.join("/") + "\n" +
-      "随仓库的技能副本可用 `npx skills@latest add MangMax/forguncy-frontend-library -s forguncy-frontend-library -y` 安装。"
+      "随仓库的技能副本可用 `npx skills@latest add MangMax/forguncy-react-workspace -s forguncy-frontend-library -y` 安装。"
   );
   process.exit(2);
 }

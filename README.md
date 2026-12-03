@@ -60,7 +60,7 @@ fgc-cell --help
 
 升级 CLI 使用同一条安装命令。验收刚发布的版本时，先用 `npm view fgc-cell@preview version --prefer-online --registry=https://registry.npmjs.org/` 核对标签。显示目标版本后，按该版本号安装并用 `npm ls -g fgc-cell --depth=0` 核对本机版本。
 
-Skill 安装到项目的 `.agents/skills/using-forguncy-react/SKILL.md`。也可以使用 `fgc-cell install-skill --project ./my-project` 指定项目。
+`install-skill` 将入口 `using-forguncy-react`、扩展打包 `forguncy-frontend-library` 和依赖选型 `forguncy-react-dependency-selection` 连同脚本和模板安装到项目的 `.agents/skills/`。独立项目运行选型脚本时需要在本项目安装同版本的 `fgc-cell`。两个专项 Skill 的维护入口在库的 `.agents/skills/`。也可以使用 `fgc-cell install-skill --project ./my-project` 指定项目。
 
 维护者可以使用以下命令生成 tarball。输出为 `.fgc/release/fgc-cell-0.1.0-preview.2.tgz`，可传第二个参数指定输出目录。
 

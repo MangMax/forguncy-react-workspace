@@ -27,6 +27,8 @@
  * which is why nothing here transpiles anything.
  */
 
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -42,9 +44,13 @@ export function resolve(specifier, context, nextResolve) {
   if (specifier.startsWith(WORKSPACE_PREFIX)) {
     const packageName = specifier.slice(WORKSPACE_PREFIX.length).split("/")[0];
     const entry = new URL(`packages/${packageName}/src/index.ts`, pathToFileURL(REPOSITORY_ROOT));
-    if (existsSync(fileURLToPath(entry))) {
+    if (existsSync(new URL("scripts/pack-cli.mjs", pathToFileURL(REPOSITORY_ROOT))) && existsSync(fileURLToPath(entry))) {
       return nextResolve(entry.href, context);
     }
+    // Installed project skills resolve the same compiled modules the project CLI uses.
+    const require = createRequire(join(REPOSITORY_ROOT, "package.json"));
+    const shipped = require.resolve("fgc-cell/" + packageName + "/src/index.js");
+    return nextResolve(pathToFileURL(shipped).href, context);
   }
 
   if (specifier.startsWith(".") && !/\.[cm]?[jt]sx?$/.test(specifier) && context.parentURL !== undefined) {

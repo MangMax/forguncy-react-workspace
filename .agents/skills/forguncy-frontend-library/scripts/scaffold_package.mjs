@@ -146,7 +146,7 @@ const nextByTemplate = {
     "pnpm run build && pnpm run validate && pnpm run smoke && pnpm run pack"
   ],
   monorepo: [
-    "装技能副本，让 CI 与全新克隆也能跑门禁：npx skills@latest add MangMax/forguncy-frontend-library -s forguncy-frontend-library -y",
+    "装技能副本，让 CI 与全新克隆也能跑门禁：npx skills@latest add MangMax/forguncy-react-workspace -s forguncy-frontend-library -y",
     "在 packages/" + id + "/package.json 里把 TODO_TARGET_LIBRARY 换成目标类库的真实名称与固定版本",
     "填 packages/" + id + "/src/entry.js 门面、src/types.d.ts 声明，以及 build.mjs 里的 description",
     "vp install（首次会生成 pnpm-lock.yaml，请提交它）",

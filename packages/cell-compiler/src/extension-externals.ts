@@ -46,7 +46,7 @@
  * #9's bridge was left to it, and asserting an externals diagnostic through
  * `CellArtifactDiagnostic` would put two vocabularies in one report before anyone has
  * decided how they compose. It also does not package an extension; that is
- * `MangMax/forguncy-frontend-library`'s.
+ * `forguncy-frontend-library`'s.
  */
 
 import {

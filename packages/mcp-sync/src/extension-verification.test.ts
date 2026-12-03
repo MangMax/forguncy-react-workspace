@@ -136,7 +136,7 @@ describe("reporting what the project's listing says", () => {
 
     const diagnostic = findSyncDiagnosticByCode(verification.diagnostics, "missing-extension");
     expect(diagnostic?.subject).toBe("@tanstack/react-query");
-    expect(diagnostic?.delegate?.repository).toBe("MangMax/forguncy-frontend-library");
+    expect(diagnostic?.delegate?.repository).toBe("MangMax/forguncy-react-workspace");
   });
 
   it("reports a library the project has with the wrong global as an install problem, not a missing one", () => {

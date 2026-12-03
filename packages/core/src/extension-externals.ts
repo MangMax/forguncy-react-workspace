@@ -35,7 +35,7 @@
  *   decision is persisted, so this module reads `libraryId` and `globalName` off
  *   `core`'s own decision type instead of declaring a second record shape.
  * - **What an extension *is*.** `MangMax/forguncy-react-library` is the catalog of
- *   already verified reusable extension packages and `MangMax/forguncy-frontend-library`
+ *   already verified reusable extension packages and `forguncy-frontend-library`
  *   owns the workflow for creating one. #12 says explicitly that this repository
  *   "only consumes extension identity/mapping; it does not duplicate packaging
  *   logic", so the catalog is an **input** here, not a table: see
@@ -52,7 +52,7 @@
  * generate the interposed module, plan a build, or package an extension. The
  * generated code is the compiler's projection of this contract and lives in
  * `@forguncy-react-workspace/cell-compiler`; packaging an extension is
- * `MangMax/forguncy-frontend-library`'s.
+ * `forguncy-frontend-library`'s.
  */
 
 import {
@@ -1020,7 +1020,7 @@ export function auditExtensionLibraryMetadata(
 // ---------------------------------------------------------------------------
 
 export const EXTENSION_EXTERNAL_NON_GOALS = [
-  "Package, upload or validate a Forguncy Frontend Extension. `MangMax/forguncy-frontend-library` owns that workflow and `MangMax/forguncy-react-library` owns the catalog of verified packages; this module consumes their identity and mapping and nothing else (#12: \"it does not duplicate packaging logic\").",
+  "Package, upload or validate a Forguncy Frontend Extension. `forguncy-frontend-library` owns that workflow and `MangMax/forguncy-react-library` owns the catalog of verified packages; this module consumes their identity and mapping and nothing else (#12: \"it does not duplicate packaging logic\").",
   "Decide that a package should be `extension`. A mapping says how an `extension` decision compiles, never that the decision is correct — #4 owns the strategy and #16 owns the selection flow. The same limit applies in the other direction: the presence of a row does not forbid an `inline` decision for that package, because a cell-local copy of a library whose identity is not shared is a legitimate choice.",
   "Give an `extension` mapping an `inline` fallback. A fallback would make the artifact's behaviour depend on whether the page happened to have loaded the library, which is exactly the load-order dependency #12 forbids; a failed load is reported, not papered over.",
   "Narrow a mapping to a measured export surface. There is no inventory of an extension's exports to narrow to — the surface is the vendor module's — so a row that claimed one would be enforcing a list somebody wrote from memory. #9's `verified-member-view` exists where runtime evidence produced an inventory; nothing comparable exists here yet. The generated module therefore exports the page object itself, which is also the only shape that survives a consumer's namespace import: an enumeration-driven namespace has to see the real names (see `EXTENSION_EXTERNAL_INTEROP_BEHAVIOUR`), and a wrapper that forwarded a subset would break any member the wrapper had not heard of.",
