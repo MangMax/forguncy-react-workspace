@@ -41,7 +41,7 @@ metadata:
 
 ## 命令
 
-脚本从工作区源码读取策略（不复制常量），因此改动 #4/#8/#16/#17 会立即反映到本 skill。
+脚本在源码仓读取工作区策略，在业务项目读取本项目安装的同版本 `fgc-cell`。
 
 ```bash
 S=.agents/skills/forguncy-react-dependency-selection/scripts/select_dependency.mjs

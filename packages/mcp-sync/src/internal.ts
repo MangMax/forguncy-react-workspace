@@ -30,7 +30,7 @@
  * URL or retry policy is the adapter's, and #20's evidence about the designer's wire shape
  * lives there rather than here. It does not compile an artifact (#6/#7), does not resolve
  * dependencies (#8), and does not package a Forguncy extension (that is
- * `MangMax/forguncy-frontend-library`'s, which is also where #19 sends a missing extension).
+ * `forguncy-frontend-library`'s, which is also where #19 sends a missing extension).
  * Reading a project's Cell targets is delegated, not owned: `registry-target` resolves an
  * explicit Cell id through `core`'s #26 registry — the one place "which entry is which
  * Forguncy Cell" is answered — so this package never parses a config or scans a project for

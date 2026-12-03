@@ -36,6 +36,7 @@
  * printed in full and then affects the code, never swallowed into a zero exit.
  */
 
+import { specialistFiles } from "./skill-files.ts";
 import { realpathSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -80,7 +81,7 @@ ${QUICKSTART}
   --user-file <dir>       plan and sync: inspect the selected designer project's UserFile directory.
 
   fgc-cell install-skill [--project <dir>]
-      Install using-forguncy-react in the project's .agents/skills directory.
+      Install all three Forguncy Agent Skills in the project's .agents/skills directory.
 
   fgc-cell build  [--project <dir>] [--out <dir>] [--json]
       Compile every declared Cell and write the artifacts + manifest under --out
@@ -421,12 +422,19 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   }
   const project = requireValueProject(options);
   const pending: { target: string; source: Buffer }[] = [];
+  const files = new Map<string, Buffer>();
   for (const file of ["references/collaboration.md", "references/extension-assets.md", "references/static-assets.md", "SKILL.md"]) {
     const path = `skills/using-forguncy-react/${file}`;
     const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
       if (error.code !== "ENOENT") throw error;
       return readFile(new URL(`../../../${path}`, import.meta.url));
     });
+    files.set(path, source);
+  }
+  for (const [path, contents] of Object.entries(await specialistFiles())) {
+    files.set(path, Buffer.from(contents, "base64"));
+  }
+  for (const [path, source] of files) {
     const target = resolve(project, ".agents", path);
     const existing = await readFile(target).catch(error => {
       if (error.code !== "ENOENT") throw error;
@@ -443,8 +451,8 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
       if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !(await readFile(target)).equals(source)) throw error;
     }
   }
-  const entry = resolve(project, ".agents/skills/using-forguncy-react/SKILL.md");
-  process.stdout.write(`${pending.length ? "Installed" : "Already installed:"} ${entry}\n`);
+  const directory = resolve(project, ".agents/skills");
+  process.stdout.write(`${pending.length ? "Installed" : "Already installed:"} 3 Forguncy Skills in ${directory}\n`);
   return 0;
 }
 
