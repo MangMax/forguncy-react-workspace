@@ -36,13 +36,15 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目上手入口�
 | **已有标准项目**（含 `forguncy.config.*`） | 在配置所在目录执行第 3 节标准流程。 |
 | **已有自定义项目**（文档指定自有脚本） | 沿用其安装、预览、构建与同步脚本，核对目标页面与母版，跳过第 3 节标准 CLI，完成后做真实页面验证。 |
 | **只有设计器，尚无本地源码** | 有授权连接时先只读确认工程、页面与目标 Cell 并查找对应源码；新建 Cell 走下方“无项目”流程，接管已有 Cell 先核对现有代码与绑定。 |
-| **无项目 / 空目录** | 源码仓库从 `examples/consumer-project/` 起步；独立试用按 [README 两文件示例](https://github.com/MangMax/forguncy-react-workspace#试用全局-cli) 创建 `forguncy.config.mjs` 与 `App.tsx`，运行 `fgc-cell build` 和 `fgc-cell plan`。 |
+| **无项目 / 空目录** | 源码仓库从 `examples/consumer-project/` 起步；独立项目用 `fgc-cell init` 生成配置和 Cell 入口，核对目标页面与单元格，运行 `fgc-cell build` 和 `fgc-cell plan`。 |
 
 **运行环境与设计器连接（与起点叠加生效）：**
 
 - **源码仓库**：按根 README 安装 workspace 依赖，在项目目录运行 `pnpm build` / `plan` / `sync`（及 `vp dev`）。
 - **独立项目**：首次安装或升级时执行 `npm install -g fgc-cell@preview --prefer-online`。如指定刚发布的版本，先用 `npm view fgc-cell@preview version --prefer-online --registry=https://registry.npmjs.org/` 核对，标签就绪后执行 `npm install -g fgc-cell@<目标版本> --registry=https://registry.npmjs.org/`，再用 `npm ls -g fgc-cell --depth=0` 验证；需 `vp dev` 或仓库工具包时从源码 workspace 示例开始。
 - **无设计器连接**（无已授权设计器会话或 `--port` 模块）：仅运行本地开发（若可用）、`build` 与离线 `plan`（自定义项目仅跑本地预览与构建），到此为止并如实报告；不编造 `--port` 跑 `sync`。
+
+需要宿主交互时，在独立项目安装 `npm install --save-exact fgc-cell@preview`，从 `fgc-cell/runtime` 导入 `runtimeFacade`，使用同版本的 `npx fgc-cell`。
 
 ## 3. 标准项目工作流
 

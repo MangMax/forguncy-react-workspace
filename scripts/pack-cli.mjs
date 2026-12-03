@@ -102,13 +102,14 @@ function literalSpecifiersOf(file, sourceText) {
   return specifiers;
 }
 
+const RUNTIME_ENTRY = join(packageRoot, "runtime/src/cell.ts");
 const ENTRYPOINT = join(packageRoot, "cell-project", "src", "cli.ts");
 
 /** Walk the graph; returns { files: Map<absolutePath, sourceText>, externals: Map<npmName, range> }. */
 async function traceReachable() {
   const files = new Map();
   const externals = new Map();
-  const queue = [ENTRYPOINT];
+  const queue = [ENTRYPOINT, RUNTIME_ENTRY];
 
   while (queue.length > 0) {
     const file = queue.shift();
@@ -171,7 +172,8 @@ function rewriteSpecifiers(from) {
         const staticImport = (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) &&
           parent.moduleSpecifier === node;
         const dynamicImport = ts.isCallExpression(parent) && parent.expression.kind === ts.SyntaxKind.ImportKeyword;
-        if (staticImport || dynamicImport) {
+        const importType = ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent);
+        if (staticImport || dynamicImport || importType) {
           const next = publishedSpecifier(node.text, from);
           if (next !== node.text) return ts.factory.createStringLiteral(next);
         }
@@ -207,12 +209,48 @@ try {
     await mkdir(dirname(target), { recursive: true });
     await writeFile(target, result.outputText);
   }
+  // Emit the public façade's declarations from the same source as the bundled JavaScript.
+  const declarationRoots = [
+    RUNTIME_ENTRY,
+    // TypeScript treats workspace links as external. Root their declarations explicitly.
+    resolveWorkspaceSpecifier("@forguncy-react-workspace/core/browser"),
+    resolveWorkspaceSpecifier("@forguncy-react-workspace/core/cell-props"),
+  ];
+  const runtimeProgram = ts.createProgram(declarationRoots, {
+    target: ts.ScriptTarget.ES2024,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    declaration: true,
+    emitDeclarationOnly: true,
+    allowImportingTsExtensions: true,
+    skipLibCheck: true,
+    strict: true,
+    rootDir: packageRoot,
+    outDir: staging,
+    noEmitOnError: true,
+  });
+  const printer = ts.createPrinter();
+  const declarations = runtimeProgram.emit(undefined, (fileName, content) => {
+    const source = ts.createSourceFile(fileName, content, ts.ScriptTarget.Latest, true);
+    const transformed = ts.transform(source, [rewriteSpecifiers(relative(staging, fileName))]);
+    try {
+      ts.sys.writeFile(fileName, printer.printFile(transformed.transformed[0]));
+    } finally {
+      transformed.dispose();
+    }
+  }, undefined, true);
+  if (declarations.emitSkipped) {
+    throw new Error(ts.formatDiagnostics(declarations.diagnostics, {
+      getCurrentDirectory: () => repository, getCanonicalFileName: name => name, getNewLine: () => "\n",
+    }));
+  }
   await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
   await readFile(join(staging, "skills", "using-forguncy-react", "SKILL.md"));
   await writeFile(join(staging, "package.json"), JSON.stringify({
     name: "fgc-cell",
     version,
     type: "module",
+    exports: { "./runtime": "./runtime/src/cell.js", "./*": "./*" },
     engines: { node: ">=24" },
     bin: { "fgc-cell": "./cell-project/src/cli.js" },
     dependencies,

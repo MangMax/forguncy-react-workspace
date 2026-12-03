@@ -26,7 +26,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -87,6 +87,20 @@ async function cli(args: readonly string[], cwd: string): Promise<{ code: number
 }
 
 describe("the CLI's argument grammar", () => {
+  it("initializes a buildable project and preserves existing work on retry", async () => {
+    const parent = projectRoot("init");
+    const root = join(parent, "new-project");
+    expect((await cli(["init", "--project", root], parent)).code).toBe(0);
+    expect((await cli(["build"], root)).code).toBe(0);
+    const entry = join(root, "App.tsx");
+    writeFileSync(entry, "export function App() { return 42; }");
+    expect((await cli(["init"], root)).code).toBe(1);
+    expect(readFileSync(entry, "utf8")).toContain("return 42");
+    rmSync(join(root, "forguncy.config.mjs"));
+    expect((await cli(["init"], root)).code).toBe(1);
+    expect(readFileSync(entry, "utf8")).toContain("return 42");
+  }, CASE_TIMEOUT_MS);
+
   it("preserves `=` inside a value", async () => {
     const plain = projectRoot("equals-value");
     // `a=b` is a legal directory name; only the first `=` may be eaten as the inline separator.

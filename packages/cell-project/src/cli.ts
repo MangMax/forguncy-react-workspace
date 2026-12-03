@@ -37,7 +37,7 @@
  */
 
 import { realpathSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -64,6 +64,9 @@ const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/fo
 const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell project.
 
 ${QUICKSTART}
+
+  fgc-cell init [--project <dir>]
+      Create App.tsx and forguncy.config.mjs in a new Cell project.
 
   fgc-cell restore-extension --library <id> --port <module> [--replace-version <installed-version>] [--project <dir>] [--json]
       Restore a repository-managed ZIP. Replacement requires the observed installed version.
@@ -123,6 +126,7 @@ const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version
  * caller asked, which is the same fail-open shape as a misspelt flag — with a valid spelling.
  */
 const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  init: new Set(["project", "help"]),
   "restore-extension": new Set(["library", "replace-version", "port", "project", "json", "help"]),
   "record-static": new Set(["project", "asset", "json", "help"]),
   "plan-static": new Set(["project", "user-file", "json", "help"]),
@@ -386,6 +390,31 @@ function requireValueProject(options: ParsedArguments["options"]): string {
   return typeof value === "string" ? value : process.cwd();
 }
 
+async function runInit(options: ParsedArguments["options"]): Promise<number> {
+  enforceCommandOptions("init", options);
+  const project = resolve(requireValueProject(options));
+  await mkdir(project, { recursive: true });
+  const entries = await readdir(project);
+  if (entries.some(name => /^forguncy\.config\.(ts|mts|js|mjs)$/i.test(name))) {
+    throw new UsageError("A Cell project already exists here. Use its configuration.");
+  }
+  const entry = resolve(project, "App.tsx");
+  const source = 'export function App() {\n  return <p>你好，活字格</p>;\n}\n';
+  try {
+    await writeFile(entry, source, { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    if (await readFile(entry, "utf8") !== source) throw new UsageError("App.tsx already exists; choose a new project directory.");
+  }
+  const config = {
+    runtime: { forguncyVersion: "12.0.102", projectAlias: "hello" },
+    cells: { hello: { entry: "./App.tsx", target: { pageName: "首页", cell: "B2" } } },
+  };
+  await writeFile(resolve(project, "forguncy.config.mjs"), `export default ${JSON.stringify(config, null, 2)};\n`, { flag: "wx" });
+  process.stdout.write(`Initialized ${project}. Set the target page and cell in forguncy.config.mjs before sync.\n`);
+  return 0;
+}
+
 async function runInstallSkill(options: ParsedArguments["options"]): Promise<number> {
   if (Object.keys(options).some(name => name !== "project")) {
     throw new UsageError("install-skill accepts only --project <dir>.");
@@ -446,6 +475,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     switch (parsed.command) {
+      case "init":
+        return await runInit(parsed.options);
       case "record-static":
       case "plan-static":
       case "deploy-static": {
