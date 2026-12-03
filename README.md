@@ -70,7 +70,7 @@ node scripts/pack-cli.mjs 0.1.0-preview.2
 
 安装试用包时，npm 仍会从 registry 下载依赖。tarball 只携带 CLI 实际可达的模块图，因此不会拉入本地开发 harness 专用的 `vite`、`@swc/core` 或 `react`。
 
-在一个空目录里创建 `forguncy.config.mjs`。把 `pageName` 和 `cell` 改为实际目标即可用于后续同步。
+`0.1.0-preview.4` 及更早版本可手工创建下面两个文件。支持 `init` 的版本可在空目录运行 `fgc-cell init`（或 `fgc-cell init --project .fgc-cell`）生成下面两个文件。配置文件为 `forguncy.config.mjs`。把 `pageName` 和 `cell` 改为实际目标即可用于后续同步。
 
 ```js
 export default {
@@ -99,7 +99,7 @@ fgc-cell plan
 
 `build` 在 `.fgc/build/` 生成代码和清单。`plan` 离线列出计划写入的位置。这个示例只使用宿主提供的 React，无需在项目里安装依赖。
 
-需要 `runtimeFacade`、`vp dev` 或第三方依赖决策工具时，从下方的仓库内消费示例开始。独立试用包提供 `install-skill`、`build`、`plan` 和 `sync`。项目初始化由 [#191](https://github.com/MangMax/forguncy-react-workspace/issues/191) 跟踪，真机同步需要授权端口。
+支持 `fgc-cell/runtime` 的版本中（`0.1.0-preview.4` 尚未提供），独立项目需要宿主能力时，在项目内安装 `npm install --save-exact fgc-cell@preview`，使用项目的 `npx fgc-cell build` 构建。Cell 通过 `import { runtimeFacade } from "fgc-cell/runtime"` 调用宿主，例如在组件内部读取 `runtimeFacade().permissionSnapshot()`。本地 CLI 和 runtime 由同一依赖版本提供。使用 `vp dev` 或依赖决策工具时参考下方源码仓库示例。真机同步需要授权端口。
 
 ### 仓库内的消费示例
 

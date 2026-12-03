@@ -169,13 +169,13 @@ export function createInterceptionResolver(
     // it. Putting the branch last would still work today and would silently stop working
     // the day a table row named the façade — which is exactly the kind of latent ordering
     // dependence the two branches below document themselves for.
-    if (specifier === CELL_RUNTIME_BINDING_CONTRACT.facadeSpecifier) {
+    if (specifier === CELL_RUNTIME_BINDING_CONTRACT.facadeSpecifier || specifier === "fgc-cell/runtime") {
       if (importer !== undefined && isGeneratedModuleId(importer)) return undefined;
       return {
         kind: "runtime-binding",
         id: CELL_RUNTIME_BINDING_ID,
         facadeSpecifier: specifier,
-        bindingSpecifier: CELL_RUNTIME_BINDING_CONTRACT.bindingSpecifier,
+        bindingSpecifier: specifier === "fgc-cell/runtime" ? specifier : CELL_RUNTIME_BINDING_CONTRACT.bindingSpecifier,
         moduleType: "esm",
       };
     }
