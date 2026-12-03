@@ -14,6 +14,8 @@ metadata:
 
 它产出**决策 + 证据**，不产出扩展包。真正需要新扩展包时，把打包交给已安装的 `forguncy-frontend-library`（见 `references/report-and-handoff.md`）。
 
+对 `extension` 决策，继续按 `using-forguncy-react` 的「项目扩展资产」区分自管 ZIP 与工程已有扩展。若 Cell 通过 URL 打开独立阅读器，阅读器内使用的 WASM、Worker 和分块文件按该入口的「版本化静态资源」管理；只对实际进入 Cell 模块图的 npm 包记录依赖策略。
+
 ## 硬规则（不可违反）
 
 | 规则 | 原因 |

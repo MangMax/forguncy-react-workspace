@@ -56,6 +56,8 @@ import {
   syncProject,
 } from "./index.ts";
 import { restoreExtension } from "./restore-extension.ts";
+import { recordStaticAsset, planStaticAssets, deployStaticAsset } from "./static-assets.ts";
+import { formatStaticAsset } from "./static-preflight.ts";
 
 const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/forguncy-react-workspace#试用全局-cli";
 
@@ -65,6 +67,14 @@ ${QUICKSTART}
 
   fgc-cell restore-extension --library <id> --port <module> [--replace-version <installed-version>] [--project <dir>] [--json]
       Restore a repository-managed ZIP. Replacement requires the observed installed version.
+
+  fgc-cell record-static --asset <id> [--project <dir>] [--json]
+      Record the files of a built asset under assets/<id>/dist.
+  fgc-cell plan-static [--user-file <UserFile directory>] [--project <dir>] [--json]
+      Compare recorded files with the build and optionally the deployed version.
+  fgc-cell deploy-static --asset <id> --user-file <UserFile directory> [--project <dir>] [--json]
+      Install a verified immutable version under UserFile/fgc-cell/assets/<id>/<version>.
+  --user-file <dir>       plan and sync: inspect the selected designer project's UserFile directory.
 
   fgc-cell install-skill [--project <dir>]
       Install using-forguncy-react in the project's .agents/skills directory.
@@ -105,7 +115,7 @@ interface ParsedArguments {
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
-const VALUE_OPTIONS = new Set(["library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run"]);
+const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run"]);
 
 /**
  * The options each verb actually reads. An option another verb owns is refused rather than
@@ -114,9 +124,12 @@ const VALUE_OPTIONS = new Set(["library", "replace-version", "project", "out", "
  */
 const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   "restore-extension": new Set(["library", "replace-version", "port", "project", "json", "help"]),
+  "record-static": new Set(["project", "asset", "json", "help"]),
+  "plan-static": new Set(["project", "user-file", "json", "help"]),
+  "deploy-static": new Set(["project", "asset", "user-file", "json", "help"]),
   build: new Set(["project", "out", "json", "help"]),
-  plan: new Set(["project", "port", "overwrite", "restore", "restore-all", "json", "help"]),
-  sync: new Set(["project", "port", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
+  plan: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "json", "help"]),
+  sync: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
 };
 
 class UsageError extends Error {
@@ -295,6 +308,10 @@ async function runBuild(options: ParsedArguments["options"]): Promise<number> {
   return 0;
 }
 
+function userFileOption(options: ParsedArguments["options"]): { userFile?: string } {
+  return typeof options["user-file"] === "string" ? { userFile: resolve(options["user-file"]) } : {};
+}
+
 async function runPlan(options: ParsedArguments["options"]): Promise<number> {
   // Everything the command line carries is validated BEFORE the project is compiled: a bad
   // flag must fail fast rather than after a full compile, and `--port` is loaded first for the
@@ -308,7 +325,7 @@ async function runPlan(options: ParsedArguments["options"]): Promise<number> {
   const port = typeof portSpecifier === "string" ? await loadPort(portSpecifier, root) : undefined;
 
   const build = await compileProject({ root, write: false });
-  const planOptions = overwrite === undefined ? {} : { overwrite };
+  const planOptions = { ...(overwrite === undefined ? {} : { overwrite }), ...userFileOption(options) };
   const plan =
     port !== undefined && typeof portSpecifier === "string"
       ? await planProjectAgainstPort(build, {
@@ -342,6 +359,7 @@ async function runSync(options: ParsedArguments["options"]): Promise<number> {
   // a previous run may have left, so what it writes is what this project compiles to now.
   const build = await compileProject({ root, write: false });
   const report = await syncProject(build, {
+    ...userFileOption(options),
     port,
     portDescription: `--port ${portSpecifier}`,
     ...(overwrite === undefined ? {} : { overwrite }),
@@ -374,7 +392,7 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   }
   const project = requireValueProject(options);
   const pending: { target: string; source: Buffer }[] = [];
-  for (const file of ["references/collaboration.md", "references/extension-assets.md", "SKILL.md"]) {
+  for (const file of ["references/collaboration.md", "references/extension-assets.md", "references/static-assets.md", "SKILL.md"]) {
     const path = `skills/using-forguncy-react/${file}`;
     const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
       if (error.code !== "ENOENT") throw error;
@@ -428,6 +446,26 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     switch (parsed.command) {
+      case "record-static":
+      case "plan-static":
+      case "deploy-static": {
+        const { command, options } = parsed;
+        enforceCommandOptions(command, options);
+        const root = resolve(requireValueProject(options));
+        let rows;
+        if (command === "plan-static") {
+          rows = planStaticAssets(root, userFileOption(options).userFile);
+        } else {
+          const id = requireValue(options, "asset");
+          const report = command === "record-static"
+            ? await recordStaticAsset(root, id)
+            : await deployStaticAsset(root, id, resolve(requireValue(options, "user-file")));
+          rows = [report];
+        }
+        if (options.json) printJson({ command, staticAssets: rows });
+        else process.stdout.write(rows.length ? rows.map(formatStaticAsset).join("\n") + "\n" : "No static assets declared.\n");
+        return 0;
+      }
       case "restore-extension": {
         enforceCommandOptions("restore-extension", parsed.options);
         const root = resolve(requireValueProject(parsed.options));
