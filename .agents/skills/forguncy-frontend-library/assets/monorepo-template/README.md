@@ -42,7 +42,7 @@
 | `vp`（Vite+） | `curl -fsSL https://vite.plus \| bash` | 任务运行器；`vp install` 会按 `packageManager` 拉正确的 pnpm 与 Node |
 | Node ≥ 22 | 由 `vp env` 管理 | `package.json` 里有 `engines` 约束 |
 | git-cliff | `brew install git-cliff` | 仅在跑 `vp run changelog` 时需要 |
-| forguncy-frontend-library 技能 | `npx skills@latest add MangMax/forguncy-frontend-library -s forguncy-frontend-library -y` | 通用闸门脚本的来源 |
+| forguncy-frontend-library 技能 | `npx skills@latest add MangMax/forguncy-react-workspace -s forguncy-frontend-library -y` | 通用闸门脚本的来源 |
 
 技能根目录的解析顺序：环境变量 `FORGUNCY_LIBRARY_SKILL_ROOT` → 各级 `.forguncy-skill-root` →
 仓库内 `.agents/skills/forguncy-frontend-library`。装进仓库后 CI 与全新克隆都无需额外配置。

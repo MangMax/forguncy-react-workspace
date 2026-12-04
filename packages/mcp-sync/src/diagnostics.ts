@@ -116,23 +116,18 @@ export type SyncFixOwner =
   | "generated-output"
   | "sync-tooling";
 
-/**
- * The one delegation #19 names.
- *
- * Typed to that single repository on purpose: #19 says extension creation and upload
- * are outside this repository's path and that sync must delegate rather than invent
- * an extension package here, so there is exactly one place a missing extension can be
- * sent, and a second value would be a second policy.
- */
+/** Missing extensions are handled by the packaging Skill (#19). */
 export interface SyncExtensionDelegate {
-  readonly repository: "MangMax/forguncy-frontend-library";
+  readonly repository: "MangMax/forguncy-react-workspace";
+  readonly skill: "forguncy-frontend-library";
   readonly reason: string;
 }
 
 export const EXTENSION_CREATION_DELEGATE: SyncExtensionDelegate = {
-  repository: "MangMax/forguncy-frontend-library",
+  repository: "MangMax/forguncy-react-workspace",
+  skill: "forguncy-frontend-library",
   reason:
-    "#19: extension creation/upload is outside this repository's normal path, so an extension a sync needs but the project does not have is reported and delegated rather than invented here.",
+    "Use the project's forguncy-frontend-library Skill to prepare the missing extension before retrying sync (#19).",
 };
 
 /** Where a condition another package already detects was read from. */

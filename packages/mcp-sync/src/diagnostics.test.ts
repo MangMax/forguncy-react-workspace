@@ -169,7 +169,7 @@ describe("translating #12's extension audit", () => {
   });
 
   it("sends a missing extension to the one repository #19 delegates to", () => {
-    expect(EXTENSION_CREATION_DELEGATE.repository).toBe("MangMax/forguncy-frontend-library");
+    expect(EXTENSION_CREATION_DELEGATE.repository).toBe("MangMax/forguncy-react-workspace");
 
     const diagnostic = createSyncDiagnostic("missing-extension", "@tanstack/react-query");
     expect(diagnostic.delegate).toBe(EXTENSION_CREATION_DELEGATE);

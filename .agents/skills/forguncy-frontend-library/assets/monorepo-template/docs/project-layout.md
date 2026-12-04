@@ -7,7 +7,7 @@
 三者都要入库，这样 CI 与全新克隆都能跑完整门禁。安装 / 更新：
 
 ```bash
-npx skills@latest add MangMax/forguncy-frontend-library -s forguncy-frontend-library -y
+npx skills@latest add MangMax/forguncy-react-workspace -s forguncy-frontend-library -y
 npx skills@latest update forguncy-frontend-library
 ```
 

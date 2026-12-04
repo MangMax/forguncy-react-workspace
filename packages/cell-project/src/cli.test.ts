@@ -87,6 +87,23 @@ async function cli(args: readonly string[], cwd: string): Promise<{ code: number
 }
 
 describe("the CLI's argument grammar", () => {
+  it("installs the three project Skills and preserves locally edited resources", async () => {
+    const root = projectRoot("skill-install");
+    const args = ["install-skill", "--project", root];
+    const skills = join(root, ".agents", "skills");
+    expect((await cli(args, root)).code).toBe(0);
+    expect((await cli(args, root)).code).toBe(0);
+    for (const name of ["using-forguncy-react", "forguncy-frontend-library", "forguncy-react-dependency-selection"]) {
+      expect(readFileSync(join(skills, name, "SKILL.md"), "utf8")).toContain(name);
+    }
+    const template = "forguncy-frontend-library/assets/monorepo-template/.gitignore";
+    expect(readFileSync(join(skills, template))).toEqual(readFileSync(join(REPOSITORY_ROOT, ".agents/skills", template)));
+    const policy = join(skills, "forguncy-react-dependency-selection/scripts/select_dependency.mjs");
+    writeFileSync(policy, "local edit");
+    expect((await cli(args, root)).code).not.toBe(0);
+    expect(readFileSync(policy, "utf8")).toBe("local edit");
+  }, CASE_TIMEOUT_MS);
+
   it("initializes a buildable project and preserves existing work on retry", async () => {
     const parent = projectRoot("init");
     const root = join(parent, "new-project");

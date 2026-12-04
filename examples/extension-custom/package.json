@@ -21,7 +21,7 @@
     "",
     "Nothing here claims the extension exists. #85 supplies the *configuration* path for",
     "an extension this repository has not packaged; #88 is where a real one is validated",
-    "against a real designer, and `MangMax/forguncy-frontend-library` owns building it.",
+    "against a real designer, and `forguncy-frontend-library` owns building it.",
     "",
     "`@forguncy-react-workspace/core` is a devDependency because its only use is",
     "`defineForguncyConfig` in the committed config, which the config loader imports — the",

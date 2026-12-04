@@ -5,6 +5,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import ts from "typescript";
+import { specialistFiles } from "../packages/cell-project/src/skill-files.ts";
 
 const repository = fileURLToPath(new URL("../", import.meta.url));
 const version = process.argv[2];
@@ -109,7 +110,7 @@ const ENTRYPOINT = join(packageRoot, "cell-project", "src", "cli.ts");
 async function traceReachable() {
   const files = new Map();
   const externals = new Map();
-  const queue = [ENTRYPOINT, RUNTIME_ENTRY];
+  const queue = [ENTRYPOINT, RUNTIME_ENTRY, ...["core", "dependency-resolver", "cell-compiler"].map(name => join(packageRoot, name, "src/index.ts"))];
 
   while (queue.length > 0) {
     const file = queue.shift();
@@ -245,7 +246,7 @@ try {
     }));
   }
   await cp(join(repository, "skills"), join(staging, "skills"), { recursive: true });
-  await readFile(join(staging, "skills", "using-forguncy-react", "SKILL.md"));
+  await writeFile(join(staging, "skills", "specialists.json"), JSON.stringify(await specialistFiles()));
   await writeFile(join(staging, "package.json"), JSON.stringify({
     name: "fgc-cell",
     version,
