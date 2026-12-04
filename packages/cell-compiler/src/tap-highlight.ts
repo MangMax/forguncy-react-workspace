@@ -1,16 +1,24 @@
 // Default Cell UI behavior (#234), within the artifact boundary specified by #6.
 import { REACTCELLTYPE_CREATE_CONTENT_CONTRACT } from "@forguncy-react-workspace/core";
 
-/** Set the inherited default on measured ReactCellType roots, including later SPA mounts. */
+/** Set the touch default on measured ReactCellType roots and their native controls. */
 export function renderCellTapHighlight(): string {
   const { containerIdPattern, reactContainerExpandoPrefix } = REACTCELLTYPE_CREATE_CONTENT_CONTRACT;
   return `(function () {
   if (typeof document === "undefined" || !document.documentElement || !document.head) return;
   var marker = "data-fgc-cell-tap-highlight";
-  if (document.querySelector("style[" + marker + "]")) return;
-  var defaults = document.createElement("style");
+  var root = ":where([" + marker + "])";
+  var reset = "{-webkit-tap-highlight-color:transparent}";
+  // Forguncy declares this property directly on native controls, overriding inheritance.
+  var css = root + ",[" + marker + "] :where(input,a,button,select)" + reset;
+  var defaults = document.querySelector("style[" + marker + "]");
+  if (defaults) {
+    if (defaults.textContent === root + reset) defaults.textContent = css;
+    return;
+  }
+  defaults = document.createElement("style");
   defaults.setAttribute(marker, "");
-  defaults.textContent = ":where([" + marker + "]){-webkit-tap-highlight-color:transparent}";
+  defaults.textContent = css;
   document.head.appendChild(defaults);
 
   var rootId = new RegExp(${JSON.stringify(containerIdPattern)});
