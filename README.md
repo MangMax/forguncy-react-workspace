@@ -48,19 +48,22 @@
 
 先查找 `forguncy.config.*`（含 `.fgc-cell/` 等可选隐藏目录）、项目 README 与 `package.json`：标准项目在配置目录运行 CLI（无设计器时可离线 `build` / `plan`），自定义脚本项目沿用其声明流程；同步后均须在真实页面验证。只有设计器或尚无本地项目时，按上方 Skill 分流。
 
-### 试用全局 CLI
+<a id="试用全局-cli"></a>
 
-使用 Node.js 24 或更新版本，从 npm 全局安装 CLI。在业务项目目录安装配套 Skill：
+### 试用 CLI
+
+使用 Node.js 24 或更新版本和 pnpm。在新项目目录初始化并安装 CLI 和配套 Skill。
 
 ```bash
-npm install -g fgc-cell@preview --prefer-online
-fgc-cell install-skill
-fgc-cell --help
+pnpm init --init-package-manager
+pnpm add -D --save-exact fgc-cell@preview
+pnpm exec fgc-cell install-skill
+pnpm exec fgc-cell --help
 ```
 
-升级 CLI 使用同一条安装命令。验收刚发布的版本时，先用 `npm view fgc-cell@preview version --prefer-online --registry=https://registry.npmjs.org/` 核对标签。显示目标版本后，按该版本号安装并用 `npm ls -g fgc-cell --depth=0` 核对本机版本。
+提交 `pnpm-lock.yaml`。首次安装或升级到刚发布的版本时，用 `pnpm view fgc-cell@preview version --registry=https://registry.npmjs.org/` 核对标签。标签指向目标版本后，执行 `pnpm add -D --save-exact fgc-cell@<目标版本>`，再用 `pnpm list fgc-cell --depth=0` 核对已安装版本。
 
-`install-skill` 将入口 `using-forguncy-react`、扩展打包 `forguncy-frontend-library` 和依赖选型 `forguncy-react-dependency-selection` 连同脚本和模板安装到项目的 `.agents/skills/`。独立项目运行选型脚本时需要在本项目安装同版本的 `fgc-cell`。两个专项 Skill 的维护入口在库的 `.agents/skills/`。也可以使用 `fgc-cell install-skill --project ./my-project` 指定项目。
+`install-skill` 将入口 `using-forguncy-react`、扩展打包 `forguncy-frontend-library` 和依赖选型 `forguncy-react-dependency-selection` 连同脚本和模板安装到项目的 `.agents/skills/`。独立项目的选型脚本使用项目中已安装的 `fgc-cell`。两个专项 Skill 的维护入口在库的 `.agents/skills/`。也可以使用 `pnpm exec fgc-cell install-skill --project ./my-project` 指定项目。
 
 维护者可以使用以下命令生成 tarball。输出为 `.fgc/release/fgc-cell-0.1.0-preview.2.tgz`，可传第二个参数指定输出目录。
 
@@ -68,9 +71,9 @@ fgc-cell --help
 node scripts/pack-cli.mjs 0.1.0-preview.2
 ```
 
-安装试用包时，npm 仍会从 registry 下载依赖。tarball 只携带 CLI 实际可达的模块图，因此不会拉入本地开发 harness 专用的 `vite`、`@swc/core` 或 `react`。
+安装试用包时，pnpm 会从 registry 下载依赖。tarball 只携带 CLI 实际可达的模块图，因此不会拉入本地开发 harness 专用的 `vite`、`@swc/core` 或 `react`。
 
-`0.1.0-preview.4` 及更早版本可手工创建下面两个文件。支持 `init` 的版本可在空目录运行 `fgc-cell init`（或 `fgc-cell init --project .fgc-cell`）生成下面两个文件。配置文件为 `forguncy.config.mjs`。把 `pageName` 和 `cell` 改为实际目标即可用于后续同步。
+`0.1.0-preview.4` 及更早版本可手工创建下面两个文件。支持 `init` 的版本可运行 `pnpm exec fgc-cell init`（或 `pnpm exec fgc-cell init --project .fgc-cell`）生成下面两个文件。配置文件为 `forguncy.config.mjs`。把 `pageName` 和 `cell` 改为实际目标即可用于后续同步。
 
 ```js
 export default {
@@ -93,13 +96,13 @@ export function App() {
 ```
 
 ```bash
-fgc-cell build
-fgc-cell plan
+pnpm exec fgc-cell build
+pnpm exec fgc-cell plan
 ```
 
-`build` 在 `.fgc/build/` 生成代码和清单。`plan` 离线列出计划写入的位置。这个示例只使用宿主提供的 React，无需在项目里安装依赖。
+`build` 在 `.fgc/build/` 生成代码和清单。`plan` 离线列出计划写入的位置。示例中的 React 由宿主提供。
 
-支持 `fgc-cell/runtime` 的版本中（`0.1.0-preview.4` 尚未提供），独立项目需要宿主能力时，在项目内安装 `npm install --save-exact fgc-cell@preview`，使用项目的 `npx fgc-cell build` 构建。Cell 通过 `import { runtimeFacade } from "fgc-cell/runtime"` 调用宿主，例如在组件内部读取 `runtimeFacade().permissionSnapshot()`。本地 CLI 和 runtime 由同一依赖版本提供。使用 `vp dev` 或依赖决策工具时参考下方源码仓库示例。真机同步需要授权端口。
+支持 `fgc-cell/runtime` 的版本中（`0.1.0-preview.4` 尚未提供），独立项目需要宿主能力时，使用项目内安装的 CLI 执行 `pnpm exec fgc-cell build`。Cell 通过 `import { runtimeFacade } from "fgc-cell/runtime"` 调用宿主，例如在组件内部读取 `runtimeFacade().permissionSnapshot()`。本地 CLI 和 runtime 由同一依赖版本提供。使用 `vp dev` 或依赖决策工具时参考下方源码仓库示例。真机同步需要授权端口。
 
 ### 仓库内的消费示例
 
