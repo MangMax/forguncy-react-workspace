@@ -262,6 +262,8 @@ export default defineForguncyConfig({
 
 **选择器不会自动作用域**：普通 CSS 与 Vite 下一样是全局的，请给 Cell 根元素加自己的 class 前缀（示例用 `.sales-overview`）。样式生命周期由产物里的小安装器管理：同一 Cell 重复求值不会追加第二个 `<style>`，两个 Cell 各有自己的 id，卸载一个不会删掉另一个仍在用的样式。
 
+Cell 产物和本地预览默认关闭容器内的浏览器触摸高亮。组件自己的按压反馈和键盘焦点仍由组件样式控制。挂到 Cell 容器之外的浮层可在其根元素设置 `-webkit-tap-highlight-color: transparent`。
+
 ## 证据等级：别把本地绿当成兼容
 
 | 等级 | 来源 | 能证明什么 | 不能证明什么 |

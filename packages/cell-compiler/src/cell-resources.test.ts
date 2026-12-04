@@ -60,11 +60,15 @@ const DEPENDENCIES: readonly DependencyDecision[] = [{ strategy: "host", package
 const PIXEL_BYTES = readFileSync(join(cellRoot, "pixel.png"));
 const PIXEL_DATA_URI = `data:image/png;base64,${PIXEL_BYTES.toString("base64")}`;
 
-async function compileFixture(options: { readonly assetInlineLimitBytes?: number } = {}): Promise<CompileCellOutcome> {
+async function compileFixture(options: {
+  readonly assetInlineLimitBytes?: number;
+  readonly heightMode?: "auto" | "fixed";
+} = {}): Promise<CompileCellOutcome> {
   return compileCell(
     { entry, dependencies: [...DEPENDENCIES] },
     {
       bundler: createRolldownCellBundler({ dir: cellRoot }),
+      ...(options.heightMode === undefined ? {} : { layout: { heightMode: options.heightMode } }),
       ...(options.assetInlineLimitBytes === undefined
         ? {}
         : { assetInlineLimitBytes: options.assetInlineLimitBytes }),
@@ -97,6 +101,7 @@ function evaluateInDom(code: string, options: { readonly window?: Window } = {})
   const sandbox = {
     window,
     document: window.document,
+    MutationObserver: window.MutationObserver,
     globalThis: window,
     React: {
       Component: class {},
@@ -116,6 +121,39 @@ function evaluateInDom(code: string, options: { readonly window?: Window } = {})
   evaluate(...values);
   return { window };
 }
+
+it.each(["auto", "fixed"] as const)("scopes touch highlighting to React cells in %s height mode", async heightMode => {
+  const { artifact } = compiled(await compileFixture({ heightMode }));
+  const window = new Window({ url: "https://page.example/forguncy" });
+  try {
+    const plain = window.document.createElement("div");
+    plain.id = "r0c0p";
+    const cell = window.document.createElement("div");
+    cell.id = "r0c1p";
+    Object.assign(cell, { __reactContainer$fixture: {} });
+    window.document.body.append(plain, cell);
+
+    evaluateInDom(artifact.code, { window });
+    evaluateInDom(artifact.code, { window });
+
+    const nextCell = window.document.createElement("div");
+    nextCell.id = "r0c1p1";
+    Object.assign(nextCell, { __reactContainer$fixture: {} });
+    const page = window.document.createElement("section");
+    page.append(nextCell);
+    window.document.body.append(page);
+    await window.happyDOM.waitUntilComplete();
+
+    const styles = window.document.querySelectorAll("style[data-fgc-cell-tap-highlight]");
+    expect(styles).toHaveLength(1);
+    expect(styles[0]?.textContent).toContain("-webkit-tap-highlight-color:transparent");
+    expect(cell.hasAttribute("data-fgc-cell-tap-highlight")).toBe(true);
+    expect(nextCell.hasAttribute("data-fgc-cell-tap-highlight")).toBe(true);
+    expect(plain.hasAttribute("data-fgc-cell-tap-highlight")).toBe(false);
+  } finally {
+    await window.happyDOM.close();
+  }
+});
 
 /** The style elements an artifact installed, in document order. */
 function styleElements(window: Window): readonly { textContent: string | null; getAttribute(name: string): string | null }[] {
