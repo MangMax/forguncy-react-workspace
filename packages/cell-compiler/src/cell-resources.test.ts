@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Window } from "happy-dom";
+import { Window, type CSSStyleRule, type HTMLStyleElement } from "happy-dom";
 import { describe, expect, it } from "vitest";
 
 import type { DependencyDecision } from "@forguncy-react-workspace/core";
@@ -134,6 +134,8 @@ it.each(["auto", "fixed"] as const)("scopes touch highlighting to React cells in
     window.document.body.append(plain, cell);
 
     evaluateInDom(artifact.code, { window });
+    const legacyStyle = window.document.querySelector("style[data-fgc-cell-tap-highlight]")!;
+    legacyStyle.textContent = ":where([data-fgc-cell-tap-highlight]){-webkit-tap-highlight-color:transparent}";
     evaluateInDom(artifact.code, { window });
 
     const nextCell = window.document.createElement("div");
@@ -150,6 +152,15 @@ it.each(["auto", "fixed"] as const)("scopes touch highlighting to React cells in
     expect(cell.hasAttribute("data-fgc-cell-tap-highlight")).toBe(true);
     expect(nextCell.hasAttribute("data-fgc-cell-tap-highlight")).toBe(true);
     expect(plain.hasAttribute("data-fgc-cell-tap-highlight")).toBe(false);
+
+    const installedStyle = styles[0] as HTMLStyleElement;
+    const rule = installedStyle.sheet?.cssRules[0] as CSSStyleRule | undefined;
+    const selector = rule?.selectorText ?? "";
+    for (const container of [plain, cell, nextCell]) {
+      container.innerHTML = "<div><input><a href='#'>Open</a><button>Save</button><select></select></div>";
+      const controls = [...container.querySelectorAll("input,a,button,select")];
+      expect(controls.map(control => control.matches(selector))).toEqual(Array(4).fill(container !== plain));
+    }
   } finally {
     await window.happyDOM.close();
   }
