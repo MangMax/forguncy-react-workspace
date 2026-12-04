@@ -43,10 +43,10 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 **运行环境与设计器连接（与起点叠加生效）：**
 
 - **源码仓库**：按根 README 安装 workspace 依赖，在项目目录运行 `pnpm build` / `plan` / `sync`（及 `vp dev`）。
-- **独立项目**：首次安装或升级时执行 `npm install -g fgc-cell@preview --prefer-online`。如指定刚发布的版本，先用 `npm view fgc-cell@preview version --prefer-online --registry=https://registry.npmjs.org/` 核对，标签就绪后执行 `npm install -g fgc-cell@<目标版本> --registry=https://registry.npmjs.org/`，再用 `npm ls -g fgc-cell --depth=0` 验证；需 `vp dev` 或仓库工具包时从源码 workspace 示例开始。
+- **独立项目**：新项目按 [README](https://github.com/MangMax/forguncy-react-workspace#试用-cli) 用 pnpm 初始化并固定工具版本，项目内安装 `fgc-cell`，提交 `pnpm-lock.yaml`。本文的 `fgc-cell` 命令用 `pnpm exec fgc-cell` 调用。已有项目沿用其锁文件和脚本。需 `vp dev` 或仓库工具包时从源码仓库示例开始。
 - **无设计器连接**（无已授权设计器会话或 `--port` 模块）：仅运行本地开发（若可用）、`build` 与离线 `plan`（自定义项目仅跑本地预览与构建），到此为止并如实报告；不编造 `--port` 跑 `sync`。
 
-需要宿主交互时，在独立项目安装 `npm install --save-exact fgc-cell@preview`，从 `fgc-cell/runtime` 导入 `runtimeFacade`，使用同版本的 `npx fgc-cell`。
+需要宿主交互时，确认项目所装版本提供 `fgc-cell/runtime`，从该入口导入 `runtimeFacade`。CLI 和 runtime 使用同一个项目依赖版本。
 
 ### 自定义项目工作流
 

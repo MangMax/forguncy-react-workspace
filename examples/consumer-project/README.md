@@ -48,7 +48,7 @@ pnpm plan -- --port ./mcp-port.mjs
 pnpm sync -- --port ./mcp-port.mjs
 ```
 
-The `pnpm <verb>` forms are thin aliases for `fgc-cell <verb>`; `npx fgc-cell --help` prints the
+The `pnpm <verb>` forms are thin aliases for `fgc-cell <verb>`. `pnpm exec fgc-cell --help` prints the
 same surface.
 
 ### What each command guarantees about the outside world
