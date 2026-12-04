@@ -321,7 +321,7 @@ Skill 位于 `.agents/skills/`，支持 Agent Skills 的工具会自动发现；
 
 ### Cell 与浮层共享字体
 
-将有授权的字体和含有 `@font-face` 的 CSS 放入活字格工程的 `UserFile/fonts/`。在 Cell 根节点和每个独立 Portal 的内容根节点复用同一个 ref：
+将共享字体、许可文件和含 `@font-face` 的 CSS 声明为[版本化静态资源](skills/using-forguncy-react/references/static-assets.md#共享字体)。例如资源 ID 为 `mobile-fonts`、版本为 `1.0.0`，部署后样式表位于 `UserFile/fgc-cell/assets/mobile-fonts/1.0.0/font.css`。在 Cell 根节点和每个独立 Portal 的内容根节点复用同一个 ref：
 
 ```tsx
 import { applyCellTypography } from "@forguncy-react-workspace/runtime";
@@ -329,9 +329,9 @@ import { applyCellTypography } from "@forguncy-react-workspace/runtime";
 function typography(element: HTMLElement | null) {
   if (element) applyCellTypography(element, {
     fontFamily: '"Project Sans", system-ui, sans-serif',
-    stylesheet: "fonts/font.css",
+    stylesheet: "fgc-cell/assets/mobile-fonts/1.0.0/font.css",
   });
 }
 ```
 
-例如 `<section ref={typography}>`。同一文档内多个 Cell 共享一次样式表加载。独立 iframe 可在自身入口加载同一份 CSS。本地预览应提供 `/fonts/font.css` 与其相对字体文件，也可用 `previewUrl` 指定本地路径。同步 Cell 后还需随业务工程部署 UserFile。组件可用 `[data-fgc-typography] :where(button, input, select, textarea) { font-family: inherit; }` 统一控件的字体，字号与字重由组件样式规定。验收时在浏览器检查实际渲染字体及所需字重。
+例如 `<section ref={typography}>`。同一文档内多个 Cell 共享一次样式表加载。独立 iframe 可在自身入口加载同一份 CSS。本地预览应提供 `/fgc-cell/assets/mobile-fonts/1.0.0/font.css` 与其相对字体文件，也可用 `previewUrl` 指定本地路径。同步 Cell 后还需随业务工程部署 UserFile。组件可用 `[data-fgc-typography] :where(button, input, select, textarea) { font-family: inherit; }` 统一控件的字体，字号与字重由组件样式规定。验收时在浏览器检查实际渲染字体及所需字重。
