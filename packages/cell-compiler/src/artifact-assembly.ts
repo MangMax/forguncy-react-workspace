@@ -29,6 +29,7 @@ import { cellResourcesNeedStyleInstaller, renderCellStyleInstaller } from "./cel
 import { dedupeCellArtifactDiagnostics } from "./diagnostics.ts";
 import { renderCellEntryWrapper } from "./entry.ts";
 import { auditFrontendLibraries, collectFrontendLibraries } from "./frontend-libraries.ts";
+import { renderCellTapHighlight } from "./tap-highlight.ts";
 
 /**
  * The first line of every artifact.
@@ -74,8 +75,7 @@ export interface AssembleCellArtifactInput {
    * Whether this Cell compiles height-adaptive (#185, Epic #184).
    *
    * `true` injects the ReactCellAutoHeight patch into the artifact head; `false`
-   * (the explicit `heightMode: "fixed"` opt-out) omits it, and the artifact is
-   * byte-identical to what this compiler produced before the injection existed.
+   * (the explicit `heightMode: "fixed"` opt-out) omits it.
    * Absent is **not** the opt-out: it reads as `true`, because `core`'s registry
    * materializes the default for every normalized Cell — an assembler caller that
    * says nothing is a test or a probe, and the injection is the behaviour the Epic
@@ -156,14 +156,14 @@ export function assembleCellArtifact(input: AssembleCellArtifactInput): CompileC
   // artifact; across artifacts and re-compiles the prototype guard carries idempotency.
   const heightAdaptive = input.heightAdaptive ?? true;
   const autoHeight = heightAdaptive ? renderAutoHeightInjection() : "";
-  const code = `${CELL_ARTIFACT_BANNER}\n${livePropsDeclaration}${styleInstaller}${autoHeight}${module.code}\n${wrapperSource}\n`;
+  const prefix = livePropsDeclaration + styleInstaller + renderCellTapHighlight() + autoHeight;
+  const code = `${CELL_ARTIFACT_BANNER}\n${prefix}${module.code}\n${wrapperSource}\n`;
 
   // The origin arithmetic needs the prefix's real length, because the bundle no longer
   // starts at "banner + newline" once a declaration, an installer or the injection sits
   // between them — see `artifactOriginOf` for why the length travels rather than being
   // re-derived.
-  const prefixLength = livePropsDeclaration.length + styleInstaller.length + autoHeight.length;
-  const sourceDiagnostics = auditArtifactSource(code, artifactOriginOf(module.code, prefixLength));
+  const sourceDiagnostics = auditArtifactSource(code, artifactOriginOf(module.code, prefix.length));
   const budgetDiagnostics = auditCodeBudget(code, input.codeBudgetCharacters);
   const metadataDiagnostics = auditFrontendLibraries(collection.libraries);
   const resourceDiagnostics = auditInlinedResourceUrls(module.resources ?? []);

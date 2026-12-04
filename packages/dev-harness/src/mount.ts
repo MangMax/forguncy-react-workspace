@@ -116,6 +116,12 @@ export function mountCell(cell: DevHarnessMountableCell, target: DevHarnessMount
   installRuntimeFacadeProvider(provider);
 
   const props = provider.bindings.cellProps as unknown as Readonly<Record<string, unknown>>;
+  if ("style" in target.element) {
+    const style = target.element.style as CSSStyleDeclaration;
+    if (!style.getPropertyValue("-webkit-tap-highlight-color")) {
+      style.setProperty("-webkit-tap-highlight-color", "transparent");
+    }
+  }
   const root = createRoot(target.element);
   root.render(createElement(cell.Cell as never, props as never));
 

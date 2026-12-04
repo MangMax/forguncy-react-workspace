@@ -435,8 +435,7 @@ export interface CompileCellOptions {
    * The Cell's layout declaration as the compiler consumes it (#185, Epic #184).
    *
    * `heightMode: "fixed"` is the explicit opt-out: the artifact carries no
-   * ReactCellAutoHeight injection and is byte-identical to what this compiler
-   * produced before the injection existed. `"auto"` and absence both compile
+   * ReactCellAutoHeight injection. `"auto"` and absence both compile
    * height-adaptive — absence reads as the default because `core`'s registry
    * materializes `DEFAULT_CELL_HEIGHT_MODE` for every normalized Cell, so a caller
    * omitting the option is either a probe/test or one that deliberately accepts the
