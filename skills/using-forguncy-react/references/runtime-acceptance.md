@@ -2,12 +2,18 @@
 
 ## 设计器目标识别
 
-先用现成授权 MCP 的 `getProjectSaveStatus` 读取工程。需要端点、PID 或窗口归属时，使用下面的检查入口。传入活字格设计器侧的绝对路径，包括协作工程目录路径。工程名称相同也要核对全路径。
+首轮从现成授权的设计器 MCP 或本版本可运行的 `designer inspect` 中选一个。已有授权 MCP 时可直接回读，无需安装 CLI。在现成 MCP 的 `execute_code` 中设 `permissionMode` 为 `readAuto`，执行 `return await api.app.getProjectSaveStatus({});`。记录实际工程路径及 `containsUnsavedChanges`。
+
+需要核对端点、PID 或窗口归属，或者只有 CLI 可用时，按当前已有的安装方式运行一次。传入活字格设计器侧的绝对路径，包括协作工程目录路径。工程名称相同也要核对全路径。
 
 ```sh
-fgc-cell designer inspect --expected-project "<目标工程绝对路径>" --json
-fgc-cell designer inspect --endpoint "<实际 MCP URL>" --expected-project "<目标工程绝对路径>" --json
+pnpm exec fgc-cell designer inspect --expected-project "<目标工程绝对路径>" --json
+node packages/cell-project/src/cli.ts designer inspect --expected-project "<目标工程绝对路径>" --json
 ```
+
+第一条在已安装本版本 CLI 的项目中运行。已有本版本的全局 CLI 时，可在任意目录直接运行 `fgc-cell designer inspect`。第二条在已装好依赖的本版本源码仓根目录运行。检查无需消费项目、构建或 `--port` 模块。已知准确的 MCP 地址时，可加 `--endpoint "<实际 MCP URL>"`。
+
+只读范围包括读取设计器当前工程状态，以及检查端点和本机监听归属。两个入口都不可用时，立即报告缺少已授权 MCP 和可运行的本版本 CLI，请用户或父会话提供其中一个，并暂停依赖目标的操作。在这一阶段不要读取或解包 `.fgcc`、查哈希、扫备份或借用其他参与者的工作目录。窗口标题、PID 和监听信息只能说明可见的进程与端点归属，实际工程和未保存状态需要设计器回读。
 
 未给端点时只在 Windows 查找运行中的 `Forguncy` 进程，按它们的监听端口检查 `/mcp`。每个进程端口最多选择一个监听地址，优先使用观测到的 IPv4 回环，其次为 IPv6 回环。最多检查八个候选，默认每个端点两秒。明确给出端点时只检查该端点，HTTP 应答与 `/health` 结果单独报告。报告略去 URL 查询串，需要重查时使用原地址。窗口标题和标识来自 Windows 主窗口快照。端点的 PID 只在 TCP 监听表能对应时报告，远程或主机名端点可能无法确认本机归属。
 

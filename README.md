@@ -51,9 +51,12 @@
 
 ### 只读识别设计器目标
 
-已有授权 MCP 连接时先读 `api.app.getProjectSaveStatus({})`。需要把端点和本机窗口对应起来时，在任意目录运行 `fgc-cell designer inspect --expected-project "<设计器端工程绝对路径>" --json`。给定 `--endpoint "<MCP URL>"` 时仅检查指定端点。源码仓可直接用 `node packages/cell-project/src/cli.ts designer inspect`，无需构建 Cell。
+首轮从现成授权的设计器 MCP 或本版本可运行的 `designer inspect` 选一个。已有授权 MCP 时直接读 `api.app.getProjectSaveStatus({})`，无需安装 CLI。若本版本 CLI 已可运行，可用它回读工程和核对端点与窗口归属。
 
-命令返回监听、MCP 握手、工具、工程路径和未保存状态。只有唯一的预期工程匹配才返回 0。未确认时报告具体原因，等待授权目标。该命令不启动或切换设计器，不写入工程或设置。[目标识别与上报](skills/using-forguncy-react/references/runtime-acceptance.md#设计器目标识别)
+- 已在项目内安装本版本 CLI，运行 `pnpm exec fgc-cell designer inspect --expected-project "<设计器端工程绝对路径>" --json`。已有本版本的全局 CLI 可在任意目录直接运行 `fgc-cell designer inspect`。
+- 已装好依赖的本版本源码仓，在仓库根运行 `node packages/cell-project/src/cli.ts designer inspect --expected-project "<设计器端工程绝对路径>" --json`。无需构建 Cell。
+
+给定 `--endpoint "<MCP URL>"` 时仅检查指定端点。命令只读取监听、MCP 握手、工具、工程路径和未保存状态，只有唯一的预期工程匹配才返回 0。两个入口都不可用时，立即报告缺少可用入口并暂停。不要读取或解包 `.fgcc`、查哈希、扫备份，或用进程列表代替工程回读。[目标识别与上报](skills/using-forguncy-react/references/runtime-acceptance.md#设计器目标识别)
 
 <a id="试用全局-cli"></a>
 
