@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { posix, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { ExtensionLibraryListing, NormalizedCellBindings } from "@forguncy-react-workspace/core";
@@ -11,6 +10,7 @@ import type {
   ProjectSaveStatus,
   ReadCellSourceResult,
 } from "@forguncy-react-workspace/mcp-sync";
+import { sameDesignerProject } from "./designer-path.ts";
 
 export function sourceEvidence(root: string) {
   function git(...args: string[]): string | null {
@@ -32,16 +32,6 @@ export function sourceEvidence(root: string) {
   };
 }
 
-function pathIdentity(path: string): string | null {
-  if (/^(?:[A-Za-z]:[\\/]|[\\/]{2})/.test(path)) return win32.normalize(path).toLowerCase();
-  return posix.isAbsolute(path) ? posix.normalize(path) : null;
-}
-
-function sameProject(expected: string, actual: string | null): boolean {
-  const identity = pathIdentity(expected);
-  return identity !== null && actual !== null && identity === pathIdentity(actual);
-}
-
 export async function designerEvidence(expected: string | undefined, port: ForguncySyncPort) {
   let status: ProjectSaveStatus | undefined;
   let observationError: string | null = null;
@@ -53,7 +43,7 @@ export async function designerEvidence(expected: string | undefined, port: Forgu
   const actualProject = status?.currentFilePath ?? null;
   const unsavedChanges = typeof status?.containsUnsavedChanges === "boolean" ? status.containsUnsavedChanges : null;
   const identity = expected === undefined ? "unconfigured" : actualProject === null ? "unobservable" :
-    sameProject(expected, actualProject) ? "matches" : "mismatch";
+    sameDesignerProject(expected, actualProject) ? "matches" : "mismatch";
   const block = identity === "mismatch" ? "The active designer project differs from runtime.designerProjectPath."
     : identity === "unobservable" ? "The port did not report the active designer project path."
     : identity === "matches" && unsavedChanges !== false
@@ -144,7 +134,7 @@ export function observeSyncPort(
   async function guard(requireClean = false): Promise<DesignerProjectGuard> {
     const status = await port.getProjectSaveStatus({});
     const currentFilePath = status.currentFilePath;
-    if (expected === undefined || currentFilePath === undefined || !sameProject(expected, currentFilePath)) {
+    if (expected === undefined || currentFilePath === undefined || !sameDesignerProject(expected, currentFilePath)) {
       throw new Error(`Active designer project changed: expected ${expected}, read ${currentFilePath ?? "(unobservable)"}.`);
     }
     if (requireClean && status.containsUnsavedChanges !== false) {
@@ -180,7 +170,7 @@ export function observeSyncPort(
     async getProjectSaveStatus(request) {
       const status = await port.getProjectSaveStatus(request);
       if (expected === undefined) return status;
-      if (!sameProject(expected, status.currentFilePath ?? null)) throw new Error("The designer project changed before save.");
+      if (!sameDesignerProject(expected, status.currentFilePath ?? null)) throw new Error("The designer project changed before save.");
       // An unchanged target must never cause a guarded sync to persist unrelated edits.
       if (!wroteCell && status.containsUnsavedChanges !== false) throw new Error("The designer project changed without a Cell write.");
       return status;

@@ -11,6 +11,13 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 - **React Cell 负责**：单元格局部 UI 与交互状态、表单、图表、地图、Canvas/WebGL/3D、拖拽、动画、编辑器等。
 - **Workspace 共享包**：仅作编译期源码摊平进各消费 Cell，不作为运行时共享模块，也不进 `frontendLibraries`；跨 Cell 状态交给活字格页面或前端扩展。
 
+## 0. 真机任务先确认设计器目标
+
+1. **首轮选一个可用的只读入口。** 有现成且已授权的设计器 MCP 时，直接执行 `api.app.getProjectSaveStatus({})`，即使 CLI 尚未安装。本版本 CLI 已可运行时，若需要核对端点与窗口归属，或当前只有 CLI 入口可用，可运行一次 `fgc-cell designer inspect --expected-project "<目标工程绝对路径>" --json`。用任务确认的工程全路径核对读回的实际工程，记录 `containsUnsavedChanges`。[已安装 CLI 与源码的调用方式](references/runtime-acceptance.md#设计器目标识别)
+2. **两个入口都不可用时，立即通知用户或父会话并暂停依赖目标的操作。** 说明缺少已授权 MCP 和可运行的本版本 CLI，请对方提供其中一个。只读检查允许用现有入口读取工程状态和监听信息。无需安装、初始化或构建，也不要读取或解包 `.fgcc`、查哈希、扫备份，或用进程列表代替工程回读。
+3. 一次检查仍无法确认唯一授权目标时，**立即通知用户或父会话**。写明预期工程及本次读到的工程、窗口/PID、端点和未保存状态，指出缺哪项证据及需要对方确认的决定。暂停依赖目标的操作，等待新端点、工程切换或明确授权。环境搭建、处理弹窗、查安装文件、启动实例和编写适配器应另有任务授权。
+4. 并行验收由协调者执行一次识别并共享结果。进入写入前，各次操作按授权重新核对实际工程、目标格位与保存状态。
+
 ## 1. 专项任务路由
 
 动手前先判别专项工作；命中则加载对应 Skill 并遵循其流程，其余继续本入口：
@@ -47,7 +54,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 
 - **源码仓库**：按根 README 安装 workspace 依赖，在项目目录运行 `pnpm build` / `plan` / `sync`（及 `vp dev`）。
 - **独立项目**：新项目按 [README](https://github.com/MangMax/forguncy-react-workspace#试用-cli) 用 pnpm 初始化并固定工具版本，项目内安装 `fgc-cell`，提交 `pnpm-lock.yaml`。本文的 `fgc-cell` 命令用 `pnpm exec fgc-cell` 调用。已有项目沿用其锁文件和脚本。需 `vp dev` 或仓库工具包时从源码仓库示例开始。
-- **无设计器连接**（无已授权设计器会话或 `--port` 模块）：仅运行本地开发（若可用）、`build` 与离线 `plan`（自定义项目仅跑本地预览与构建），到此为止并如实报告；不编造 `--port` 跑 `sync`。
+- **项目没有可用的设计器同步入口**：仍可按第 0 节只读识别工程。标准项目可运行本地开发（若可用）、`build` 与离线 `plan`，自定义项目可运行本地预览与构建。报告连接限制，缺少项目适配器时暂停需要 `--port` 的设计器操作。
 
 需要宿主交互时，确认项目所装版本提供 `fgc-cell/runtime`，从该入口导入 `runtimeFacade`。CLI 和 runtime 使用同一个项目依赖版本。
 

@@ -283,6 +283,9 @@ importers:
       '@forguncy-react-workspace/mcp-sync':
         specifier: workspace:*
         version: link:../mcp-sync
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
       fflate:
         specifier: 0.8.3
         version: 0.8.3

@@ -575,6 +575,7 @@ const PINNED_SURFACE: Readonly<Record<(typeof SURFACE_PACKAGES)[number], PinnedS
   },
   "@forguncy-react-workspace/mcp-sync": {
     values: [
+      "DESIGNER_EXECUTE_TOOL",
       "FORGUNCY_SYNC_PORT_METHODS",
       "cellTargetLabel",
       "deployedStateOfRead",
@@ -586,6 +587,7 @@ const PINNED_SURFACE: Readonly<Record<(typeof SURFACE_PACKAGES)[number], PinnedS
       "planCellSync",
       "planCellSyncTargets",
       "planSetCellsDispatch",
+      "readDesignerProjectSaveStatus",
       "resolveCellSyncTargets",
       "stripSyncMarker",
     ],

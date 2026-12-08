@@ -19,11 +19,8 @@
     "own tree, so imports of the workspace packages above resolve through the project's installed",
     "links rather than through a second copy.",
     "",
-    "There is deliberately no built-in MCP client. An authorized designer connection is the",
-    "caller's — the Agent's MCP session or a project-owned adapter — and `--port <module>` is how",
-    "a process hands one in. Shipping a client here would be a second transport next to the one",
-    "#20 measured, and the first defect it would cause is a `sync` that can start talking to a",
-    "designer nothing authorized."
+    "Designer inspection uses the MCP client for read-only identity checks. Plan and sync",
+    "continue to require a caller-owned --port for an authorized designer connection."
   ],
   "dependencies": {
     "@forguncy-react-workspace/cell-compiler": "workspace:*",
@@ -31,6 +28,7 @@
     "@forguncy-react-workspace/dependency-resolver": "workspace:*",
     "@forguncy-react-workspace/dev-harness": "workspace:*",
     "@forguncy-react-workspace/mcp-sync": "workspace:*",
+    "@modelcontextprotocol/client": "2.4.0",
     "fflate": "0.8.3"
   },
   "exports": {

@@ -9,6 +9,7 @@
 
 - `vp dev`：用普通 React 工程开发 Cell，本地即时看到效果，不需要同步到活字格。
 - `pnpm build`：编译自包含的 Cell 脚本与 `manifest.json`，**不连接**任何活字格工程。
+- `fgc-cell designer inspect`：从明确的 MCP 端点或 Windows 上已有的设计器监听识别工程，可以在没有 Cell 项目的目录运行。
 - `pnpm plan`：离线检查“一次同步会做什么”；接上授权端口后只读检查设计器，**仍然不写**。
 - `pnpm sync -- --port ...`：显式写入 Cell，并按需保存及生成。扩展恢复另走 `restore-extension`。
 - 依赖选型由 Skill 驱动确定性 probe，决策记进 `fgc.lock.json`，不靠猜测。
@@ -47,6 +48,15 @@
 ### 在已有活字格工程中开发
 
 先查找 `forguncy.config.*`（含 `.fgc-cell/` 等可选隐藏目录）、项目 README 与 `package.json`：标准项目在配置目录运行 CLI（无设计器时可离线 `build` / `plan`），自定义脚本项目沿用其声明流程；同步后均须在真实页面验证。只有设计器或尚无本地项目时，按上方 Skill 分流。
+
+### 只读识别设计器目标
+
+首轮从现成授权的设计器 MCP 或本版本可运行的 `designer inspect` 选一个。已有授权 MCP 时直接读 `api.app.getProjectSaveStatus({})`，无需安装 CLI。若本版本 CLI 已可运行，可用它回读工程和核对端点与窗口归属。
+
+- 已在项目内安装本版本 CLI，运行 `pnpm exec fgc-cell designer inspect --expected-project "<设计器端工程绝对路径>" --json`。已有本版本的全局 CLI 可在任意目录直接运行 `fgc-cell designer inspect`。
+- 已装好依赖的本版本源码仓，在仓库根运行 `node packages/cell-project/src/cli.ts designer inspect --expected-project "<设计器端工程绝对路径>" --json`。无需构建 Cell。
+
+给定 `--endpoint "<MCP URL>"` 时仅检查指定端点。命令只读取监听、MCP 握手、工具、工程路径和未保存状态，只有唯一的预期工程匹配才返回 0。两个入口都不可用时，立即报告缺少可用入口并暂停。不要读取或解包 `.fgcc`、查哈希、扫备份，或用进程列表代替工程回读。[目标识别与上报](skills/using-forguncy-react/references/runtime-acceptance.md#设计器目标识别)
 
 <a id="试用全局-cli"></a>
 
@@ -177,7 +187,7 @@ pnpm plan -- --port ./mcp-port.mjs
 
 `mcp-port.mjs` 是**你自己的**端口模块，示例不附带真实设计器连接：默认导出（或命名导出 `port`）一个 `ForguncySyncPort`，含 `listFrontendLibraries`、`readCellSource`、`setCells`、`getProjectSaveStatus`、`saveProject`、`checkProjectErrors`、`generatePageAsync` 七个方法。具体形状见 [`examples/consumer-project/README.md`](examples/consumer-project/README.md)。
 
-### 5. 显式同步：唯一会写的命令
+### 5. 显式同步单元格
 
 ```bash
 # 工作目录：examples/consumer-project
