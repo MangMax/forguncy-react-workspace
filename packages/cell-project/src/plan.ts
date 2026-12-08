@@ -42,8 +42,8 @@ import type {
   CellSyncPlan,
   CellSyncTargetPlan,
   CellWriteAction,
-  DeployedCellState,
   ForguncySyncPort,
+  ReadCellSourceResult,
 } from "@forguncy-react-workspace/mcp-sync";
 
 import { cellLockOf, deploymentWithheldOf } from "./project.ts";
@@ -54,6 +54,9 @@ import { requireCompiledCells } from "./compiled-cells.ts";
 import type { CompiledCell } from "./compiled-cells.ts";
 import { formatStaticAsset, staticPreflight } from "./static-preflight.ts";
 import type { StaticAssetReport } from "./static-assets.ts";
+import { designerEvidence, formatDesignerEvidence, sourceEvidence, targetEvidence } from "./designer-evidence.ts";
+import type { DesignerEvidence } from "./designer-evidence.ts";
+import { builtDelivery, designerDelivery, formatDelivery } from "./cell-delivery.ts";
 
 // Re-exported so the package's surface is unchanged: the refusal a caller catches is still the one
 // this package has always raised, now declared beside the guard that throws it (#157).
@@ -61,6 +64,10 @@ export { ProjectPlanError } from "./compiled-cells.ts";
 
 /** One Cell's planned sync, in the report's vocabulary. */
 export interface PlannedCellSync {
+  readonly target: { readonly pageName: string; readonly cell: string };
+  readonly comparison: ReturnType<typeof targetEvidence>;
+  readonly delivery: ReturnType<typeof builtDelivery> & ReturnType<typeof designerDelivery>;
+  readonly runtimeBuildId: string | null;
   readonly cellId: string;
   readonly label: string;
   readonly writeAction: CellWriteAction;
@@ -103,6 +110,8 @@ export interface PlannedCellSync {
 
 /** The plan's report. */
 export interface ProjectSyncPlanReport {
+  readonly source: ReturnType<typeof sourceEvidence>;
+  readonly designer: DesignerEvidence | null;
   readonly staticAssets: readonly StaticAssetReport[];
   readonly staticAssetErrors: readonly string[];
   readonly extensionAssets: readonly ProjectExtensionAssetStatus[];
@@ -162,9 +171,12 @@ function decisionsOf(build: ProjectBuild, cellId: string): readonly DependencyDe
 function reportOf(
   build: ProjectBuild,
   plan: CellSyncPlan,
-  cellId: string,
-  targetStateRead: boolean,
+  cell: CompiledCell,
+  observed: ReadCellSourceResult | undefined,
+  listings: readonly ExtensionLibraryListing[] | undefined,
 ): PlannedCellSync {
+  const { cellId, artifact } = cell;
+  const targetStateRead = observed !== undefined;
   const dispatch = planSetCellsDispatch(plan);
   // The build's own per-Cell entry carries the declaration whether or not the cell compiled,
   // and `requireArtifacts` has already guaranteed every entry compiled — so the lookup cannot
@@ -172,6 +184,10 @@ function reportOf(
   const bindings = build.report.cells.find(cell => cell.cellId === cellId)?.bindings;
   return {
     cellId,
+    target: { pageName: plan.target.pageName, cell: plan.target.cell },
+    comparison: targetEvidence(observed, artifact.code, bindings?.content, plan.target.pageName),
+    delivery: { ...builtDelivery(build.project, cellId, artifact), ...designerDelivery(observed, listings) },
+    runtimeBuildId: artifact.runtimeBuildId ?? null,
     label: cellTargetLabel(plan.target),
     writeAction: plan.writeAction,
     gate: plan.gate,
@@ -240,10 +256,10 @@ function describeHold(reason: string, plan: CellSyncPlan): string {
 /** Runs the shared plan over every compiled Cell, with one deployed state per target. */
 function planAll(
   build: ProjectBuild,
-  deployed: (cellId: string) => DeployedCellState,
+  observed: ReadonlyMap<string, ReadCellSourceResult>,
   listings: readonly ExtensionLibraryListing[] | undefined,
   options: PlanProjectOptions,
-  targetStateRead: (cellId: string) => boolean,
+  designer: DesignerEvidence | null,
 ): ProjectPlan {
   const artifacts = requireArtifacts(build);
   const registry = build.project.registry;
@@ -263,7 +279,10 @@ function planAll(
       cellId: cell.cellId,
       artifact: cell.artifact,
       decisions: decisionsOf(build, cell.cellId),
-      deployed: deployed(cell.cellId),
+      ...(designer?.block == null ? {} : { projectBlock: designer.block }),
+      deployed: observed.has(cell.cellId)
+        ? deployedStateOfRead(observed.get(cell.cellId)!)
+        : { kind: "read", code: "" },
       ...cellAssetRequirements(build.project, cell.cellId, assets),
       ...(listings === undefined ? {} : { listings }),
       ...(options.overwrite === undefined ? {} : { overwrite: options.overwrite }),
@@ -271,17 +290,20 @@ function planAll(
   );
 
   const cellPlans = plans.map((plan, index) => ({ cellId: artifacts[index]?.cellId ?? plan.target.cell, plan }));
-  const preflight = staticPreflight(build.project.root, artifacts.map(cell => cell.cellId), options.userFile, listings !== undefined);
-  const reports = cellPlans.map(({ cellId, plan }) => {
-    const report = reportOf(build, plan, cellId, targetStateRead(cellId));
+  const preflight = staticPreflight(build.project.root, artifacts.map(cell => cell.cellId), options.userFile, designer !== null);
+  const reports = cellPlans.map(({ cellId, plan }, index) => {
+    const report = reportOf(build, plan, artifacts[index]!, observed.get(cellId), listings);
+    if (designer?.block) return { ...report, heldBecause: designer.block };
     return preflight.errors.length ? { ...report, wouldWrite: false, heldBecause: "Project static asset preflight failed." } : report;
   });
 
   const report: ProjectSyncPlanReport = {
+    source: sourceEvidence(build.project.root),
+    designer,
     staticAssets: preflight.rows,
     staticAssetErrors: preflight.errors,
     root: build.project.root,
-    mode: listings === undefined ? "offline" : "connected",
+    mode: designer === null ? "offline" : "connected",
     portDescription: null,
     hasLock: build.project.hasLock,
     cells: reports,
@@ -304,14 +326,7 @@ function planAll(
  * *would* be written, not a placeholder. What it cannot say is whether the target is free.
  */
 export function planProject(build: ProjectBuild, options: PlanProjectOptions = {}): ProjectPlan {
-  const blank: DeployedCellState = { kind: "read", code: "" };
-  return planAll(
-    build,
-    () => blank,
-    undefined,
-    options,
-    () => false,
-  );
+  return planAll(build, new Map(), undefined, options, null);
 }
 
 export interface PlanAgainstPortOptions extends PlanProjectOptions {
@@ -323,36 +338,34 @@ export interface PlanAgainstPortOptions extends PlanProjectOptions {
 /**
  * Plans a sync against a live port, reading and writing nothing else.
  *
- * The two reads are `mcp-sync`'s own: the extension listing, and each target's current content.
- * Neither is a write, and the plan that comes out of them is the same plan a sync would execute —
- * which is what makes this an inspection rather than a forecast. A caller that then calls `sync`
- * is trusting the read it just made, exactly as `executeCellSync` does; the executor re-reads per
- * target for that reason, and this function does not claim its answer survives the interval.
+ * The project status, extension listing and target reads describe the connected designer at
+ * plan time. A later sync takes its own readings before each write.
  */
 export async function planProjectAgainstPort(build: ProjectBuild, options: PlanAgainstPortOptions): Promise<ProjectPlan> {
   const artifacts = requireArtifacts(build);
   const registry = build.project.registry;
 
-  const listings = await options.port.listFrontendLibraries({});
-  const deployed = new Map<string, DeployedCellState>();
-  const read = new Set<string>();
-  for (const cell of artifacts) {
-    const target = targetOf(registry, cell.cellId);
-    const state = await options.port.readCellSource({ pageName: target.pageName, cell: target.cell });
-    // `mcp-sync`'s mapping, not a copy of it (#157): `sync` classifies the same read through this
-    // function, and two spellings of "blank is writable, occupied is designer work" would let a plan
-    // describe a write the sync then refuses — or the reverse.
-    deployed.set(cell.cellId, deployedStateOfRead(state));
-    read.add(cell.cellId);
+  const expected = registry.runtime.designerProjectPath;
+  resolveCellSyncTargets(registry, artifacts.map(cell => cell.cellId));
+  let designer = await designerEvidence(expected, options.port);
+  let listings: readonly ExtensionLibraryListing[] | undefined;
+  const observed = new Map<string, ReadCellSourceResult>();
+  if (designer.identity === "matches" || designer.identity === "unconfigured") {
+    listings = await options.port.listFrontendLibraries({});
+    for (const cell of artifacts) {
+      observed.set(cell.cellId, await options.port.readCellSource(targetOf(registry, cell.cellId)));
+    }
+    if (expected !== undefined) {
+      const after = await designerEvidence(expected, options.port);
+      if (after.identity !== "matches") {
+        observed.clear();
+        listings = undefined;
+      }
+      if (after.block !== null) designer = after;
+    }
   }
 
-  const planned = planAll(
-    build,
-    cellId => deployed.get(cellId) ?? { kind: "read", code: "" },
-    listings,
-    options,
-    cellId => read.has(cellId),
-  );
+  const planned = planAll(build, observed, listings, options, designer);
 
   return {
     ...planned,
@@ -373,7 +386,7 @@ function targetOf(registry: CellRegistry, cellId: string): { readonly pageName: 
 /** The plan as lines a terminal or a PR body can carry. */
 export function formatProjectSyncPlan(report: ProjectSyncPlanReport): string {
   const lines: string[] = [
-    `Project: ${report.root}`,
+    ...formatDesignerEvidence(report.source, report.designer),
     `Mode: ${report.mode}${report.portDescription === null ? " (no designer contacted, nothing written)" : ` (read from ${report.portDescription}; nothing written)`}`,
     `Lock: ${report.hasLock ? "recorded decisions present" : "none"}`,
     "",
@@ -388,6 +401,9 @@ export function formatProjectSyncPlan(report: ProjectSyncPlanReport): string {
     if (cell.heldBecause !== null) {
       lines.push(`  hold: ${cell.heldBecause}`);
     }
+    lines.push(`  Target code: ${cell.comparison.code}; declared bindings: ${cell.comparison.bindings}`);
+    for (const row of cell.comparison.bindingDrift ?? []) lines.push(`    ${row.field}: expected ${JSON.stringify(row.declared)}, read ${JSON.stringify(row.readBack)}`);
+    lines.push(...formatDelivery(cell.delivery, cell.delivery));
     if (cell.frontendLibraries.length > 0) {
       lines.push(`  frontendLibraries: ${cell.frontendLibraries.join(", ")} (verification: ${cell.extensionVerification.verification})`);
     }

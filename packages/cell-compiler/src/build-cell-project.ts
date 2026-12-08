@@ -59,12 +59,13 @@
  */
 
 import { loadForguncyConfig } from "@forguncy-react-workspace/core";
-import type { CellRegistry, DependencyDecision, ForguncyConfigModuleLoader } from "@forguncy-react-workspace/core";
+import type { CellRegistry, DependencyDecision, ForguncyConfigModuleLoader, RegisteredCell } from "@forguncy-react-workspace/core";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 
 import { compileCell } from "./artifact.ts";
 import type { CompileCellOutcome } from "./artifact.ts";
+import { createCellArtifactDiagnostic } from "./diagnostics.ts";
 import type { CellEntryKind } from "@forguncy-react-workspace/core";
 import { planCellCompile } from "./registry-plan.ts";
 import type { CellCompileTarget } from "./registry-plan.ts";
@@ -392,7 +393,7 @@ export async function buildCellProject(options: BuildCellProjectOptions): Promis
     cells.push({
       cellId: plan.cellId,
       target: plan.target,
-      outcome,
+      outcome: checkDependencyBoundary(registry.root, registry.require(plan.cellId), outcome),
       ...(codeBudgetCharacters === undefined ? {} : { codeBudgetCharacters }),
     });
   }
@@ -403,6 +404,34 @@ export async function buildCellProject(options: BuildCellProjectOptions): Promis
     alias: registry.resolve.alias,
     workspaceAudited: workspace !== undefined,
   };
+}
+
+function checkDependencyBoundary(root: string, cell: RegisteredCell, outcome: CompileCellOutcome): CompileCellOutcome {
+  if (outcome.status !== "compiled") return outcome;
+  const { artifact } = outcome;
+  const paths = [
+    ...(artifact.inlinedModules ?? []),
+    ...(artifact.inlinedResources ?? []).map(resource => relative(root, resource.fileId).replaceAll("\\", "/")),
+  ];
+  const violations = [...new Set(paths)].flatMap(module => {
+    const directory = cell.forbiddenSourceDirectories?.find(path => module.startsWith(`${path}/`));
+    return directory === undefined ? [] : [createCellArtifactDiagnostic("cell-dependency-boundary", module, {
+      detail: `Cell "${cell.id}" inlines "${module}" from forbidden directory "${directory}".`,
+    })];
+  });
+  for (const id of cell.requiredFrontendLibraries ?? []) {
+    if (artifact.extensionModules?.some(module => module.libraryId === id)) continue;
+    violations.push(createCellArtifactDiagnostic("cell-dependency-boundary", id, {
+      detail: `Cell "${cell.id}" requires a rendered import from frontend library "${id}".`,
+    }));
+  }
+  for (const id of cell.forbiddenFrontendLibraries ?? []) {
+    if (!artifact.frontendLibraries.some(library => library.libraryId === id)) continue;
+    violations.push(createCellArtifactDiagnostic("cell-dependency-boundary", id, {
+      detail: `Cell "${cell.id}" references forbidden frontend library "${id}".`,
+    }));
+  }
+  return violations.length === 0 ? outcome : { ...outcome, status: "rejected", diagnostics: violations };
 }
 
 /**

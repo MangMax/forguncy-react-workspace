@@ -60,11 +60,13 @@
  */
 
 import { EXTENSION_LIBRARY_REFERENCE_FIELD_NAME, isPlainRecord } from "@forguncy-react-workspace/core";
+import { isDeepStrictEqual } from "node:util";
 import type { ExtensionLibraryListing } from "@forguncy-react-workspace/core";
 
 import { bindingWriteInstructions } from "./bindings-sync.ts";
 import { REACT_CELL_TYPE_READ_BACK_NAMES } from "./port.ts";
 import type {
+  DesignerProjectGuard,
   ExtensionUploadPort,
   ForguncySyncPort,
   GeneratedPage,
@@ -136,6 +138,16 @@ function scriptFor(payload: Record<string, unknown>, body: string): string {
     .map(([name, value]) => `const ${name} = ${JSON.stringify(value)};`)
     .join("\n");
   return `${bindings}\n${body}`;
+}
+
+function guardedScript(body: string, guard: DesignerProjectGuard | undefined, payload: Record<string, unknown> = {}): string {
+  if (guard === undefined) return scriptFor(payload, body);
+  return scriptFor({ ...payload, guard: { currentFilePath: guard.currentFilePath, requireClean: guard.requireClean } }, [
+    "const active = await api.app.getProjectSaveStatus({});",
+    "if (active.currentFilePath !== guard.currentFilePath) throw new Error('The active designer project changed before the operation.');",
+    "if (guard.requireClean && active.containsUnsavedChanges !== false) throw new Error('The designer project has pending unsaved changes.');",
+    body,
+  ].join("\n"));
 }
 
 /**
@@ -383,7 +395,7 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
     },
 
     // api.page.getCells (to preserve host bindings), then api.page.setCells
-    async setCells(request: IssuedSetCellsRequest): Promise<void> {
+    async setCells(request: IssuedSetCellsRequest, guard): Promise<void> {
       // #141: `api.page.setCells` replaces `cellTypeProps` wholesale, so the props the
       // target already carries are read *before* the write and merged into it. Read per
       // Cell rather than once for the request, because each entry names its own target.
@@ -406,10 +418,15 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
           ),
         ),
       );
+      if (guard?.expectedCell !== undefined) {
+        const [existing] = existingCells;
+        const current = existing === undefined ? { kind: "blank" } : readOneCell(existing);
+        if (!isDeepStrictEqual(current, guard.expectedCell)) throw new Error("The target Cell changed while preparing the designer write.");
+      }
       const payload = mutationPayloadOf(request, existingCells);
       const response = await callTool(DESIGNER_EXECUTE_TOOL, {
         title: "sync: write target cell",
-        code: scriptFor({ payload }, "return await api.page.setCells(payload);"),
+        code: guardedScript("return await api.page.setCells(payload);", guard, { payload }),
         // The only mutating operation in the flow, and the only one that asks for write
         // permission. A read that requested it would be asking the product for authority
         // it does not need.
@@ -445,14 +462,18 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
           `\`api.app.getProjectSaveStatus\` answered without a boolean \`containsUnsavedChanges\`, so the sync cannot tell a clean project from an unread answer.`,
         );
       }
-      return { containsUnsavedChanges };
+      const currentFilePath = result.currentFilePath;
+      return {
+        containsUnsavedChanges,
+        ...(typeof currentFilePath === "string" && currentFilePath.trim() !== "" ? { currentFilePath } : {}),
+      };
     },
 
     // api.app.saveProject
-    async saveProject(): Promise<ProjectSaveResult> {
+    async saveProject(guard): Promise<ProjectSaveResult> {
       const response = await callTool(DESIGNER_EXECUTE_TOOL, {
         title: "sync: save project",
-        code: scriptFor({}, "return await api.app.saveProject({});"),
+        code: guardedScript("return await api.app.saveProject({});", guard),
         permissionMode: "safeWriteAuto",
       });
       const result = valueOf(resultOf(response, "saveProject"), "saveProject");
@@ -492,10 +513,10 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
     },
 
     // api.app.generateProject, or api.app.generatePageAsync on the build that has it
-    async generatePageAsync(request): Promise<GeneratedPage> {
+    async generatePageAsync(request, guard): Promise<GeneratedPage> {
       const response = await callTool(DESIGNER_EXECUTE_TOOL, {
         title: "sync: generate page",
-        code: GENERATE_PROJECT_SCRIPT,
+        code: guard === undefined ? GENERATE_PROJECT_SCRIPT : guardedScript(GENERATE_PROJECT_SCRIPT, guard),
         permissionMode: "safeWriteAuto",
       });
       const result = valueOf(resultOf(response, "generatePageAsync"), "generatePageAsync");

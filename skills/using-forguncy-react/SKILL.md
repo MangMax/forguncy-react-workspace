@@ -22,6 +22,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 
 - **标准前端扩展 ZIP**：登记项目自管或外部引用，恢复缺包、升级前核对共享范围。见[项目扩展资产](references/extension-assets.md)。
 - **共享字体、多文件预览器、独立 Worker 或 WASM**：需要按 URL 加载配套文件时，见[版本化静态资源](references/static-assets.md)。
+- **迁移既有页面、核对工作树与设计器、验证生成页或梳理跨页属性与事件** → [原页取证与运行时验收](references/runtime-acceptance.md)。已有业务先记录原页入口、实际调用链与样本。
 
 先用 `fgc-cell --help` 确认所需子命令。已发布版本缺少命令时，使用包含该命令的源码仓 CLI，或等待对应版本发布。
 
@@ -63,7 +64,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 3. **离线构建**：`fgc-cell build`（或 `pnpm build`），在 `.fgc/build/` 生成自包含 IIFE 与 `manifest.json`。产物仅供检查；`sync` 始终从源码重编。
 4. **只读计划**：无设计器运行 `fgc-cell plan`（离线编译、审计锁与目标）；有授权端口运行 `fgc-cell plan --port ./mcp-port.mjs`（只读扩展清单与目标当前内容）。同步前核对项目、目标与变更；端口模块由调用方提供，见 `examples/consumer-project/README.md`。
 5. **显式同步**（唯一写设计器）：`fgc-cell sync --port ./mcp-port.mjs`。默认保护设计器人手修改，发现漂移返回 `refused`；仅在用户明确确认后才按 `fgc-cell --help` 使用 `--restore`、`--restore-all` 或 `--overwrite force`。相同产物再次同步返回 `unchanged` 属正常幂等结果。
-6. **真实活字格验证**：打开 `sync` 输出的页面 locator，实测改动涉及的渲染与交互，记录设计器或运行时版本及结果。
+6. **真实活字格验证**：用 `sync` 输出的 locator 和挂载标识核对版本，再按[运行时验收](references/runtime-acceptance.md)从项目的角色、样本和原入口验证交互。
 
 报错时先读诊断的 `code`、`remediation`、`fixOwner`，按根 `README.md`「常见失败与恢复」处理；锁与产物交由工具链生成，不手写 `fgc.lock.json` 或手改输出。
 

@@ -133,3 +133,33 @@ describe("`fgc-cell sync` checks the port against mcp-sync's own method list", (
     expect(result.stdout).toContain("listFrontendLibraries");
   }, CASE_TIMEOUT_MS);
 });
+
+it("reports a mismatched designer project in JSON and refuses the CLI sync", async () => {
+  const root = projectRoot("port-project-identity");
+  const expected = "C:/Designer/Expected.fgcp";
+  const actual = "C:/Designer/Other.fgcp";
+  writeFileSync(join(root, "forguncy.config.ts"), `export default ${JSON.stringify({
+    runtime: { designerProjectPath: expected },
+    cells: { plain: { entry: "./cells/plain/src/App.ts", target: { pageName: "Page", cell: "A1" } } },
+  })};\n`);
+  writeFileSync(join(root, "port.mjs"), portModule("getProjectSaveStatus").replace(
+    "export const port = {",
+    `export const port = { getProjectSaveStatus: async () => (${JSON.stringify({
+      currentFilePath: actual, containsUnsavedChanges: false,
+    })}),`,
+  ));
+
+  const plan = await cli(["plan", "--port", "./port.mjs", "--json"], root);
+  expect(plan.code).toBe(0);
+  expect(JSON.parse(plan.stdout)).toMatchObject({
+    source: { commit: expect.stringMatching(/^[0-9a-f]{40}$/) },
+    designer: { expectedProject: expected, actualProject: actual, identity: "mismatch" },
+    writable: [],
+  });
+  const sync = await cli(["sync", "--port", "./port.mjs", "--json"], root);
+  expect(sync.code).toBe(1);
+  expect(JSON.parse(sync.stdout)).toMatchObject({
+    mutated: [],
+    cells: [{ target: { pageName: "Page", cell: "A1" }, status: "refused", transportFailure: null }],
+  });
+}, CASE_TIMEOUT_MS);

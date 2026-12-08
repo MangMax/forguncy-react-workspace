@@ -45,6 +45,7 @@
  * (AGENTS.md rules 6–7).
  */
 
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -118,6 +119,11 @@ type ExampleEvidence =
     };
 
 const EXAMPLE_INVENTORY: Readonly<Record<string, ExampleEvidence>> = {
+  "architecture-flow": {
+    kind: "per-machine-record",
+    decisionInput: "extension.decision.json",
+    rationale: "The desktop Cell records its extension decision locally. The device flow shares source and keeps mobile free of the desktop extension.",
+  },
   "consumer-project": {
     kind: "per-machine-record",
     decisionInput: "dependencies/es-toolkit.decision.json",
@@ -238,10 +244,6 @@ function exampleRoot(directory: string): string {
   return join(EXAMPLES_ROOT, directory);
 }
 
-function lockPathOf(directory: string): string {
-  return join(exampleRoot(directory), "fgc.lock.json");
-}
-
 /** The local path an evidence reference names, or null when it is a URL. */
 function localReferencePath(directory: string, reference: string): string | null {
   if (!isRepositoryRelativeReference(reference)) {
@@ -320,6 +322,10 @@ function historicalRecordOf(lock: FgcLockDocument): LockedDependencyDecision {
 describe("the example lock/evidence inventory", () => {
   it("classifies every example, so a new lock cannot go unclassified", () => {
     expect(exampleDirectories).toEqual(Object.keys(EXAMPLE_INVENTORY).sort());
+    const versionableFiles = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "examples"], {
+      cwd: REPOSITORY_ROOT,
+      encoding: "utf8",
+    }).split("\0");
 
     // What the classification controls: an example either has a committed lock, or has none and
     // says why. A lock under an example classified anything but `recorded` is exactly the drift
@@ -328,12 +334,12 @@ describe("the example lock/evidence inventory", () => {
     // lets a reader reproduce it.
     for (const directory of exampleDirectories) {
       const classified = EXAMPLE_INVENTORY[directory];
-      const hasLock = existsSync(lockPathOf(directory));
+      const hasLock = versionableFiles.includes(`examples/${directory}/fgc.lock.json`);
       expect(hasLock, `${directory}: classification says "${classified?.kind}"`).toBe(classified?.kind === "recorded");
       // An evidence directory with no record that cites it is the "historical, unreferenced"
       // state the inventory has to state; today no example carries one.
       expect(
-        existsSync(join(exampleRoot(directory), "fgc-evidence")),
+        versionableFiles.some(path => path.startsWith(`examples/${directory}/fgc-evidence/`)),
         `${directory}: an unreferenced fgc-evidence/ must be classified`,
       ).toBe(classified?.kind === "recorded");
 

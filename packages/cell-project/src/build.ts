@@ -41,6 +41,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { cellLockOf, loadCellProject, projectExtensionMappings } from "./project.ts";
+import { builtDelivery, formatDelivery } from "./cell-delivery.ts";
 import type { LoadedCellProject, ProjectExtensionMapping } from "./project.ts";
 
 /** Where a build writes when the caller names no directory. Relative to the project root. */
@@ -56,6 +57,7 @@ export type ManifestResource =
 
 /** What one compiled Cell's artifact is, as a manifest records it. */
 export interface ManifestArtifact {
+  readonly runtimeBuildId?: string;
   /** File name inside the output directory. */
   readonly file: string;
   /** Characters of generated code — the unit #21's budget is expressed in. */
@@ -125,6 +127,7 @@ export interface CellBindingsReport {
 
 /** One declared Cell's outcome, as the build report carries it. */
 export interface ProjectCellBuildReport {
+  readonly delivery: ReturnType<typeof builtDelivery>;
   readonly cellId: string;
   readonly target: BuiltCell["target"];
   readonly status: "compiled" | "rejected";
@@ -306,6 +309,7 @@ function artifactOf(cell: BuiltCell, fileName: string): ManifestArtifact | null 
   const artifact = cell.outcome.artifact;
   return {
     file: fileName,
+    ...(artifact.runtimeBuildId === undefined ? {} : { runtimeBuildId: artifact.runtimeBuildId }),
     characters: artifact.code.length,
     fingerprint: fingerprintArtifact(artifact),
     frontendLibraries: artifact.frontendLibraries.map(reference => reference.libraryId),
@@ -419,6 +423,7 @@ function serializeManifest(report: ProjectBuildReport): string {
       target: cell.target,
       status: cell.status,
       artifact: cell.artifact,
+      delivery: cell.delivery,
       diagnostics: cell.diagnostics,
       // Written unconditionally — `null` for the pass-through default rather than an absent key —
       // because the difference between "this Cell takes over nothing" and "this manifest predates
@@ -461,6 +466,7 @@ export async function compileProject(options: BuildProjectOptions): Promise<Proj
       target: cell.target,
       status: cell.outcome.status,
       artifact: artifactOf(cell, fileName),
+      delivery: builtDelivery(project, cell.cellId, cell.outcome.artifact),
       diagnostics: diagnosticsOf(cell),
       bindings: bindingsReportOf(project, cell.cellId),
       ...lockViewOf(project, cell.cellId),
@@ -539,6 +545,7 @@ export function formatProjectBuildReport(report: ProjectBuildReport): string {
 
   for (const cell of report.cells) {
     lines.push(`Cell ${cell.cellId} -> ${cell.target.pageName}!${cell.target.cell}: ${cell.status}`);
+    lines.push(...formatDelivery(cell.delivery));
     if (cell.bindings !== undefined) {
       const states = Object.entries(cell.bindings.states)
         .map(([field, state]) => `${field}: ${state}`)
@@ -551,6 +558,7 @@ export function formatProjectBuildReport(report: ProjectBuildReport): string {
       lines.push(
         `  artifact ${cell.artifact.file}: ${cell.artifact.characters} chars, fingerprint ${cell.artifact.fingerprint.slice(0, 16)}…`,
       );
+      if (cell.artifact.runtimeBuildId !== undefined) lines.push(`  Runtime build: ${cell.artifact.runtimeBuildId}`);
       if (cell.artifact.frontendLibraries.length > 0) {
         lines.push(`  frontendLibraries: ${cell.artifact.frontendLibraries.join(", ")}`);
       }

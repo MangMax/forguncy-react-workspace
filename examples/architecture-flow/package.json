@@ -1,0 +1,23 @@
+{
+  "name": "@examples/architecture-flow",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "record": "node ../../.agents/skills/forguncy-react-dependency-selection/scripts/select_dependency.mjs record --project . --decision extension.decision.json",
+    "build": "fgc-cell build",
+    "plan": "fgc-cell plan",
+    "sync": "fgc-cell sync",
+    "demo": "pnpm record && pnpm build && node demo.mjs"
+  },
+  "dependencies": {
+    "@forguncy-react-workspace/runtime": "workspace:*",
+    "@tanstack/react-query": "5.102.8"
+  },
+  "devDependencies": {
+    "@forguncy-react-workspace/cell-project": "workspace:*",
+    "@forguncy-react-workspace/core": "workspace:*",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  }
+}

@@ -112,6 +112,43 @@ function hostCellRecorder(existingCells: readonly unknown[] | "unreadable" = [])
 }
 
 describe("the designer transport", () => {
+  it("checks project identity within the designer write, save and generation scripts", async () => {
+    const expected = "C:\\designer\\Expected.fgcp";
+    const actions: string[] = [];
+    let active = "C:\\designer\\Other.fgcp";
+    const api = {
+      app: {
+        getProjectSaveStatus: () => ({ currentFilePath: active, containsUnsavedChanges: false }),
+        saveProject: () => { actions.push("save"); return { saved: true }; },
+        generateProject: () => { actions.push("generate"); return { url: "http://localhost/Forguncy" }; },
+      },
+      page: {
+        getCells: () => ({ cells: [] }),
+        setCells: () => { actions.push("write"); return {}; },
+      },
+    };
+    const port = createDesignerSyncPort({
+      callTool: async (_name, { code }) => ok(await new Function("api", `return (async () => { ${code} })();`)(api)),
+    });
+    const guard = { currentFilePath: expected, requireClean: true, expectedCell: { kind: "blank" } as const };
+    const write = issueSetCellsRequest({
+      pageName: "Page",
+      cells: [{ cell: "B4", cellType: "ReactCellTypeCellType", cellTypeProps: { code: AWKWARD_CODE, frontendLibraries: [] } }],
+    });
+    await expect(port.setCells(write, guard)).rejects.toThrow("active designer project changed");
+    await expect(port.saveProject(guard)).rejects.toThrow("active designer project changed");
+    await expect(port.generatePageAsync({ pageName: "Page" }, guard)).rejects.toThrow("active designer project changed");
+    expect(actions).toEqual([]);
+
+    active = expected;
+    await port.setCells(write, guard);
+    await port.saveProject(guard);
+    expect(await port.generatePageAsync({ pageName: "Page" }, guard)).toEqual({
+      pageName: "Page", pageUrl: "http://localhost/Forguncy/Page",
+    });
+    expect(actions).toEqual(["write", "save", "generate"]);
+  });
+
   it("drives every operation through the one execute tool, as a script", async () => {
     const { callTool, calls } = recorder(() => ok([]));
     const port = createDesignerSyncPort({ callTool });
@@ -618,6 +655,7 @@ describe("reading results that must not be guessed", () => {
     const clean = recorder(() => ok({ currentFilePath: "x", canSave: true, containsUnsavedChanges: false }));
     expect(await createDesignerSyncPort({ callTool: clean.callTool }).getProjectSaveStatus({})).toEqual({
       containsUnsavedChanges: false,
+      currentFilePath: "x",
     });
   });
 

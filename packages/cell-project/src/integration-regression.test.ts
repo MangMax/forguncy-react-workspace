@@ -1129,6 +1129,13 @@ describe("local / mock MCP port — build, plan and sync from the public entrypo
     const ready = await planProjectAgainstPort(build, { port: connected });
     expect(ready.report.writable).toEqual(["chartA", "chartB"]);
     expect(ready.report.extensionAssets[0]?.status).toBe("ready");
+    expect(ready.report.cells[0]?.delivery).toMatchObject({
+      declaredExtensions: [{ packageName: "@example/chart-panel", libraryId: asset.libraryId }],
+      extensionModules: [{ moduleId: "@example/chart-panel", libraryId: asset.libraryId }],
+      artifactReferences: [asset.libraryId],
+      designerReferences: [],
+      registeredWithoutCellReference: [asset.libraryId],
+    });
     expect(writes).toHaveLength(0);
 
     let reads = 0;
@@ -1138,6 +1145,10 @@ describe("local / mock MCP port — build, plan and sync from the public entrypo
     } });
     expect(writes.map(write => write.cell)).toEqual(["B2"]);
     expect(run.cells.map(cell => cell.status)).toEqual(["written", "refused"]);
+    expect(run.cells[0]?.readBack?.designerReferences).toEqual([asset.libraryId]);
+    const subsequent = (await planProjectAgainstPort(build, { port: connected })).report;
+    expect(subsequent.cells[0]?.delivery.registeredWithoutCellReference).toEqual([]);
+    expect(subsequent.cells[1]?.delivery.registeredWithoutCellReference).toEqual([asset.libraryId]);
     expect(run.extensionAssets.map(row => [row.status, row.affectedCells.map(cell => cell.cell)])).toEqual([
       ["ready", ["B2"]], ["mismatch", ["C3"]], ["unreferenced", []],
     ]);
@@ -1175,8 +1186,8 @@ describe("local / mock MCP port — build, plan and sync from the public entrypo
       first.cells.map(cell => cell.artifact?.fingerprint),
     );
     expect(readFileSync(second.manifestPath ?? "", "utf8")).toBe(firstManifest);
-    // The shared workspace package is source, not a runtime module: the manifest never names it.
-    expect(firstManifest).not.toContain("@app/consumer-ui");
+    // The module report can name the shared source path. It must never be a runtime library.
+    expect(first.cells.flatMap(cell => cell.artifact?.frontendLibraries ?? [])).not.toContain("@app/consumer-ui");
     const secondBytes = second.cells
       .map(cell => readFileSync(join(second.outDir ?? "", cell.artifact?.file ?? ""), "utf8"))
       .join("\u0000");

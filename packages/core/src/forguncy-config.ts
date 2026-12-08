@@ -247,6 +247,12 @@ export interface CellConfig {
    * measured-schema machinery `bindings-config.ts` exists for.
    */
   readonly layout?: CellLayoutConfig;
+  /** Project-relative source directories this Cell's rendered bundle must exclude. */
+  readonly forbiddenSourceDirectories?: readonly string[];
+  /** Frontend library ids that must supply a rendered import. */
+  readonly requiredFrontendLibraries?: readonly string[];
+  /** Frontend library ids the built artifact must not reference. */
+  readonly forbiddenFrontendLibraries?: readonly string[];
 }
 
 /**
@@ -260,6 +266,8 @@ export interface RuntimeTargetConfig {
   readonly forguncyVersion?: string;
   /** Stable, non-secret MCP project selector/alias. */
   readonly projectAlias?: string;
+  /** Absolute designer-side file path, or a path relative to the source config directory. */
+  readonly designerProjectPath?: string;
   /** Namespace for the marker written into generated cell code. */
   readonly codeMarkerNamespace?: string;
   /** Dependency lock path, when the project does not use the default. */
@@ -337,12 +345,13 @@ export interface ForguncyConfig {
 
 /** Fields allowed at each level. Used verbatim in unknown-field diagnostics. */
 export const CONFIG_ALLOWED_FIELDS = ["schemaVersion", "cells", "runtime", "extensions", "resolve"] as const;
-export const CELL_ALLOWED_FIELDS = ["entry", "target", "fixture", "output", "bindings", "layout"] as const;
+export const CELL_ALLOWED_FIELDS = ["entry", "target", "fixture", "output", "bindings", "layout", "forbiddenSourceDirectories", "requiredFrontendLibraries", "forbiddenFrontendLibraries"] as const;
 /** Fields allowed inside a cell's `layout` block. Used verbatim in unknown-field diagnostics. */
 export const LAYOUT_ALLOWED_FIELDS = ["heightMode"] as const;
 export const RUNTIME_ALLOWED_FIELDS = [
   "forguncyVersion",
   "projectAlias",
+  "designerProjectPath",
   "codeMarkerNamespace",
   "dependencyLockPath",
 ] as const;

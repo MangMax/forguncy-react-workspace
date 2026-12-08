@@ -47,6 +47,7 @@ export const CONTRACT_CELL_ARTIFACT_DIAGNOSTIC_CODES = [
   "rejected-cell-asset",
   "non-canonical-artifact-metadata",
   "bundler-failure",
+  "cell-dependency-boundary",
 ] as const;
 
 export type ContractCellArtifactDiagnosticCode = (typeof CONTRACT_CELL_ARTIFACT_DIAGNOSTIC_CODES)[number];
@@ -225,6 +226,15 @@ export const CELL_ARTIFACT_DIAGNOSTIC_RULES: Readonly<
     remediation:
       "Fix the reported bundling failure. The compiler reports it as a structured diagnostic rather than letting it escape as an exception, because a thrown string is exactly the opaque build output the Spec's error model exists to replace.",
     fixOwner: "bundler-configuration",
+    breaksGuarantees: [],
+  },
+  "cell-dependency-boundary": {
+    code: "cell-dependency-boundary",
+    origin: "issue-6-contract",
+    label: "Cell dependency boundary",
+    states: "The compiled Cell does not meet its declared dependency boundary.",
+    remediation: "Check the Cell's dependency declaration and follow the reported module or extension to its source import.",
+    fixOwner: "cell-source",
     breaksGuarantees: [],
   },
 };
