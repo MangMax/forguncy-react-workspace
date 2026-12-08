@@ -1257,23 +1257,54 @@ describe("CLI contract: cited evidence travels with the lock", () => {
     });
   }, CASE_TIMEOUT_MS);
 
+  async function withCitationProject(body: (root: string, packageName: string) => Promise<void>): Promise<void> {
+    // An ancestor workspace install would fingerprint unrelated linked packages that other suites
+    // can change between record and status. Give this case its own offline npm install fixture.
+    const root = await mkdtemp(join(tmpdir(), "fgc-cli-citation-"));
+    const packageName = "citation-fixture";
+    const version = "1.0.0";
+    const project = { name: "citation-project", dependencies: { [packageName]: version } };
+    const installedPath = `node_modules/${packageName}`;
+    const installed = join(root, installedPath);
+    const lockfile = { lockfileVersion: 3, packages: { [installedPath]: { version } } };
+    try {
+      await mkdir(installed, { recursive: true });
+      await Promise.all([
+        writeFile(join(root, "package.json"), JSON.stringify(project)),
+        writeFile(join(root, "package-lock.json"), JSON.stringify({
+          ...lockfile,
+          packages: { "": project, ...lockfile.packages },
+        })),
+        writeFile(join(root, "node_modules", ".package-lock.json"), JSON.stringify(lockfile)),
+        writeFile(join(installed, "package.json"), JSON.stringify({
+          name: packageName, version, type: "module", exports: "./index.js",
+        })),
+        writeFile(join(installed, "index.js"), "export const fixtureValue = 1;\n"),
+      ]);
+      await body(root, packageName);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+
   it("reports a citation that does not resolve as a blocker, not as a fresh record", async () => {
     // The clean-checkout simulation: keep the lock, drop the evidence. Freshness is
     // unaffected — versions and fingerprints still match — so this is precisely the gap
     // where a lock could look verified while resting on bytes that never arrived.
-    await withScratch(PROVING_CASES, async root => {
+    await withCitationProject(async (root, packageName) => {
       const hook = await smokeHook();
-      const decision = await decisionFile(runtimeObserved);
+      const decision = await decisionFile({ ...runtimeObserved, packageName });
       try {
         const recorded = await cli(["record", "--project", root, "--runtime-smoke", hook.path, "--decision", decision.path]);
         expect(recorded.code, recorded.stderr).toBe(0);
 
         const before = await cli(["status", "--project", root]);
-        const beforeRecord = json<{ decisions: readonly { blockers: readonly string[]; unresolvedEvidence: readonly string[] }[] }>(before).decisions[0]!;
+        const beforeRecord = json<{ decisions: readonly { freshness: string; unresolvedEvidence: readonly string[] }[] }>(before).decisions[0]!;
+        expect(beforeRecord.freshness).toBe("fresh");
         expect(beforeRecord.unresolvedEvidence).toEqual([]);
 
         // Simulate the fresh checkout: the evidence never made it into the commit.
-        const reference = probeLink((await readLock(root)).decisions.find(entry => entry.packageName === "es-toolkit")!)!;
+        const reference = probeLink((await readLock(root)).decisions.find(entry => entry.packageName === packageName)!)!;
         await rm(join(root, ...reference.split("/")), { force: true });
 
         const after = await cli(["status", "--project", root]);
