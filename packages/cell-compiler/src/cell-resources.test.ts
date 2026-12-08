@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -175,6 +175,31 @@ function styleElements(window: Window): readonly { textContent: string | null; g
 }
 
 describe("#98: the compiled artifact carries working CSS and assets, not stripped imports", () => {
+  it.each([true, false])("computes the page style only when the Cell imports it (imported: %s)", async imported => {
+    const root = mkdtempSync(join(tmpdir(), "fgc-page-style-"));
+    const app = join(root, "App.ts");
+    const window = new Window({ url: "https://page.example/forguncy" });
+    try {
+      writeFileSync(join(root, "page.css"), ".page-fixture { padding-top: 23px; }\n");
+      writeFileSync(app, `${imported ? 'import "./page.css";\n' : ""}export function App() { return "same content"; }\n`);
+      const { artifact } = compiled(await compileCell(
+        { entry: app, dependencies: [] },
+        { bundler: createRolldownCellBundler({ dir: root }) },
+      ));
+      const element = window.document.createElement("section");
+      element.className = "page-fixture";
+      element.textContent = "same content";
+      window.document.body.append(element);
+
+      evaluateInDom(artifact.code, { window });
+      expect(styleElements(window)).toHaveLength(imported ? 1 : 0);
+      expect(window.getComputedStyle(element).paddingTop === "23px").toBe(imported);
+    } finally {
+      await window.happyDOM.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("emits the style element with the reference rewritten to the asset's real bytes", async () => {
     const { code } = compiled(await compileFixture()).artifact;
     const { window } = evaluateInDom(code);

@@ -96,8 +96,9 @@ describe("the CLI's argument grammar", () => {
     for (const name of ["using-forguncy-react", "forguncy-frontend-library", "forguncy-react-dependency-selection"]) {
       expect(readFileSync(join(skills, name, "SKILL.md"), "utf8")).toContain(name);
     }
-    const runtimeAcceptance = "using-forguncy-react/references/runtime-acceptance.md";
-    expect(readFileSync(join(skills, runtimeAcceptance))).toEqual(readFileSync(join(REPOSITORY_ROOT, "skills", runtimeAcceptance)));
+    for (const path of ["using-forguncy-react/SKILL.md", "using-forguncy-react/references/runtime-acceptance.md"]) {
+      expect(readFileSync(join(skills, path))).toEqual(readFileSync(join(REPOSITORY_ROOT, "skills", path)));
+    }
     const template = "forguncy-frontend-library/assets/monorepo-template/.gitignore";
     expect(readFileSync(join(skills, template))).toEqual(readFileSync(join(REPOSITORY_ROOT, ".agents/skills", template)));
     const policy = join(skills, "forguncy-react-dependency-selection/scripts/select_dependency.mjs");

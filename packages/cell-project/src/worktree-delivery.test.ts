@@ -1,10 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ForguncySyncPort, ReadCellSourceResult } from "@forguncy-react-workspace/mcp-sync";
 import { compileProject } from "./build.ts";
-import { planProjectAgainstPort } from "./plan.ts";
+import { formatProjectSyncPlan, planProjectAgainstPort } from "./plan.ts";
 import { syncProject } from "./sync.ts";
 
 const expectedProject = "C:\\Designer\\Copy\\Reference.fgcp";
@@ -70,6 +71,50 @@ function recordingPort(initial: { path?: string; dirty?: boolean; target?: ReadC
 }
 
 describe("worktree-aware plan and sync", () => {
+  it("reports the actual source branch and commit even when the designer path matches", () => sourceProject(async root => {
+    function git(cwd: string, ...args: string[]) {
+      return execFileSync("git", ["-C", cwd, "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    }
+    await writeFile(join(root, ".gitignore"), "/.fgc/\n");
+    git(root, "init", "-b", "default-source");
+    git(root, "add", ".");
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Default");
+    const defaultCommit = git(root, "rev-parse", "HEAD");
+    git(root, "switch", "-c", "designer-release");
+    await writeFile(join(root, "AGENTS.md"), "Use the release's shared components.\n");
+    git(root, "add", "AGENTS.md");
+    git(root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Release conventions");
+    const releaseCommit = git(root, "rev-parse", "HEAD");
+    await writeFile(join(root, "desktop-shared", "label.ts"), 'export const label = "pending split";\n');
+    await writeFile(join(root, "designer-split.md"), "An uncommitted change in the designer checkout.\n");
+    const source = join(root, ".fgc", "source");
+    git(root, "worktree", "add", source, "default-source");
+    const { port } = recordingPort({ path: expectedProject });
+    const plan = async () => (await planProjectAgainstPort(await compileProject({ root: source, write: false }), { port })).report;
+
+    const wrongBase = await plan();
+    expect(wrongBase.source).toMatchObject({
+      worktree: git(source, "rev-parse", "--show-toplevel"),
+      branch: "default-source",
+      commit: defaultCommit,
+      dirty: false,
+    });
+    expect(wrongBase.designer).toMatchObject({ identity: "matches", unsavedChanges: false });
+    expect(wrongBase.designer?.unobservable).toContain("Git state of the designer checkout");
+    expect(formatProjectSyncPlan(wrongBase)).toContain("branch: default-source");
+
+    git(source, "switch", "--detach", releaseCommit);
+    const pinned = await plan();
+    expect(pinned.source).toMatchObject({ branch: null, commit: releaseCommit, dirty: false });
+    expect(formatProjectSyncPlan(pinned)).toContain("branch: (detached)");
+    const designerStatus = git(root, "status", "--short", "--branch");
+    expect(designerStatus).toContain(" M desktop-shared/label.ts");
+    expect(designerStatus).toContain("?? designer-split.md");
+  }));
+
   it("holds a different designer project without inspecting or writing its targets", () => sourceProject(async root => {
     const build = await compileProject({ root, write: false });
     const { port } = recordingPort({ path: otherProject });

@@ -16,7 +16,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 1. **首轮选一个可用的只读入口。** 有现成且已授权的设计器 MCP 时，直接执行 `api.app.getProjectSaveStatus({})`，即使 CLI 尚未安装。本版本 CLI 已可运行时，若需要核对端点与窗口归属，或当前只有 CLI 入口可用，可运行一次 `fgc-cell designer inspect --expected-project "<目标工程绝对路径>" --json`。用任务确认的工程全路径核对读回的实际工程，记录 `containsUnsavedChanges`。[已安装 CLI 与源码的调用方式](references/runtime-acceptance.md#设计器目标识别)
 2. **两个入口都不可用时，立即通知用户或父会话并暂停依赖目标的操作。** 说明缺少已授权 MCP 和可运行的本版本 CLI，请对方提供其中一个。只读检查允许用现有入口读取工程状态和监听信息。无需安装、初始化或构建，也不要读取或解包 `.fgcc`、查哈希、扫备份，或用进程列表代替工程回读。
 3. 一次检查仍无法确认唯一授权目标时，**立即通知用户或父会话**。写明预期工程及本次读到的工程、窗口/PID、端点和未保存状态，指出缺哪项证据及需要对方确认的决定。暂停依赖目标的操作，等待新端点、工程切换或明确授权。环境搭建、处理弹窗、查安装文件、启动实例和编写适配器应另有任务授权。
-4. 并行验收由协调者执行一次识别并共享结果。进入写入前，各次操作按授权重新核对实际工程、目标格位与保存状态。
+4. 并行验收由协调者共享识别结果和允许改动的页、格及宿主配置。每次写入前重新核对这些范围和保存状态。涉及页面权限时，按[权限基线与回读](references/runtime-acceptance.md#权限基线与回读)保留原策略。
 
 ## 1. 专项任务路由
 
@@ -37,7 +37,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 
 ## 2. 识别起点、环境与连接
 
-从当前目录和项目 `AGENTS.md` 定位源码、实际入口、目标页面与格位，再读 README 与 `package.json` 确认可用命令。检查 `forguncy.config.{ts,mts,mjs,js}` 时包含 `.fgc-cell/` 等项目目录，跳过依赖和构建产物。命中多个项目时按目标页面与格位匹配，仍无法区分再询问。
+接手既有工程或建立并行工作树时，先[核对源码和设计器检出基线](references/runtime-acceptance.md#核对来源工程与依赖)。确认分支、固定提交及未提交差异后，再读该版本的项目 `AGENTS.md`、README 与 `package.json`，定位入口、目标页格和同类页面。检查 `forguncy.config.{ts,mts,mjs,js}` 时包含 `.fgc-cell/` 等项目目录，跳过依赖和构建产物。命中多个项目时按目标页面与格位匹配，仍无法区分再询问。
 
 接手已有改动时先读工作区差异和对应源码，保留既有修改。优先使用项目声明的工具版本、命令和验收样本。维护项目说明时，通用流程归本 Skill，项目专属执行入口和样本归 `AGENTS.md`，README 说明安装和使用，历史验收归项目已有的证据目录。
 
@@ -75,7 +75,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 3. **离线构建**：`fgc-cell build`（或 `pnpm build`），在 `.fgc/build/` 生成自包含 IIFE 与 `manifest.json`。产物仅供检查；`sync` 始终从源码重编。
 4. **只读计划**：离线 `fgc-cell plan` 在本地编译与审计。有授权端口时，`fgc-cell plan --port ./mcp-port.mjs` 读取已打开工程的身份、扩展清单与目标当前内容。`WOULD WRITE` 表示计划允许写这一格。端口模块由调用方提供，见 `examples/consumer-project/README.md`。
 5. **显式同步**：取得目标工程的写入授权后运行 `fgc-cell sync --port ./mcp-port.mjs`。它可能写目标 Cell、保存工程并生成页面。默认保护设计器人手修改，发现漂移返回 `refused`；仅在用户明确确认后才按 `fgc-cell --help` 使用 `--restore`、`--restore-all` 或 `--overwrite force`。相同产物再次同步返回 `unchanged` 属正常幂等结果。扩展上传另走有写入授权的 `restore-extension`。
-6. **真实活字格验证**：用 `sync` 输出的 locator 和挂载标识核对版本，再按[运行时验收](references/runtime-acceptance.md)从项目的角色、样本和原入口验证交互。
+6. **真实活字格验证**：用 `sync` 输出的 locator 和挂载标识核对版本。按[生成页验收](references/runtime-acceptance.md#在生成页验证角色和入口)回读权限，核实真实布局和样式，有直达契约时从新标签页重放可分享链接。
 
 报错时先读诊断的 `code`、`remediation`、`fixOwner`，按根 `README.md`「常见失败与恢复」处理；锁与产物交由工具链生成，不手写 `fgc.lock.json` 或手改输出。
 
