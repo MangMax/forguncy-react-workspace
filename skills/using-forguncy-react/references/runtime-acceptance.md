@@ -2,7 +2,9 @@
 
 ## 设计器目标识别
 
-首轮从现成授权的设计器 MCP 或本版本可运行的 `designer inspect` 中选一个。已有授权 MCP 时可直接回读，无需安装 CLI。在现成 MCP 的 `execute_code` 中设 `permissionMode` 为 `readAuto`，执行 `return await api.app.getProjectSaveStatus({});`。记录实际工程路径及 `containsUnsavedChanges`。
+首轮从现成授权的设计器 MCP 或本版本可运行的 `designer inspect` 中选一个。已有授权 MCP 时可直接回读，无需安装 CLI。向 `execute_code` 的 `code` 提交 `return await api.app.getProjectSaveStatus({});`。记录实际工程路径及 `containsUnsavedChanges`。
+
+`readAuto` 属于原始 MCP 调用的 `params.arguments.permissionMode`，与 `code` 同级。若已连接的工具只暴露 `code` 和 `title`，由它所在的授权会话控制权限，按该工具参数发送只读脚本。在脚本里声明 `readAuto` 或 `permissionMode` 无法改变外层授权。无法确认访问权限时使用任务已授权的只读入口。
 
 需要核对端点、PID 或窗口归属，或者只有 CLI 可用时，按当前已有的安装方式运行一次。传入活字格设计器侧的绝对路径，包括协作工程目录路径。工程名称相同也要核对全路径。
 
@@ -22,6 +24,17 @@ node packages/cell-project/src/cli.ts designer inspect --expected-project "<目�
 - `candidates` 会区分已完成握手、已列出 `execute_code`、保存状态读回与 HTTP 健康。健康应答无法替代 MCP 握手。`inventory.processes` 中监听列表为空的窗口没有观测到 TCP 监听，不能据标题推断工程已打开。
 
 未取得唯一目标时立即报告已确认的对象、无法核实的字段及需要的决定。例如“已确认端点属于有未保存改动的业务工程。测试窗口没有监听，测试工程路径未读回。请指定已授权的测试工程端点。”由协调者把同一份只读结果交给各验收者，暂停依赖该目标的操作。
+
+## 固定指引版本
+
+会话已加载旧全局 Skill 时，按绝对路径读取任务指定框架提交中的 `skills/using-forguncy-react/SKILL.md` 和其中引用的同版本文件。也可在依赖就绪的固定工作树中用它自己的 CLI 安装到新的验收目录，随后显式读取该目录的 `.agents/skills/using-forguncy-react/SKILL.md`。已有不同内容时，安装器会拒绝覆盖。
+
+```sh
+git -C "<框架指引工作树>" rev-parse HEAD
+node "<框架指引工作树>/packages/cell-project/src/cli.ts" install-skill --project "<空验收目录>"
+```
+
+先核对输出的 SHA。用 tarball 时从指定提交打包，在验收目录安装该包后通过 `pnpm exec fgc-cell install-skill` 调用项目内版本。记录指引提交与业务构建工具版本，业务构建继续用项目原先固定的版本。
 
 ## 改动前沿实际调用链取证
 
@@ -45,6 +58,8 @@ git -C "<检出目录>" diff --cached --stat
 
 协调者先明确并行工作树的起点 SHA，新工作树从该提交开始。已有工作树若落在别的提交，先核对差异并保留参与者的改动，使用正确基线的隔离工作树继续。主检出中的未提交工作不会随 SHA 分发，若实现依赖其中的规范、组件或页面拆分，先由所有者确认可用快照。分支、项目规范或共享组件与预期不符时先报告并确认基线，再据此选择实现。设计器检出在远端、没有 Git 或不可读时，记录这项不可观察。
 
+跨工作树交接逐页格交付实际源路径、项目目录和入口文件、基线与交付提交，以及尚未提交的暂存、未暂存和未跟踪变更。未提交内容须有获授权且可重建的快照或补丁，包含新增文件。附构建工具提交或精确包版本、锁文件和从指定目录执行的重建命令，连同新产物和目标格回读摘要。接收方从交付源码重建。缺源、缺必要的未提交内容或哈希不符时，把对应格标为未通过交付核验，即使浏览器能显示页面。
+
 - 源码可在独立 Git 工作树。把预期设计器文件路径写入 `runtime.designerProjectPath`，或在源码配置中从项目已声明的环境变量读取。相对路径以配置所在项目为基准。绝对路径按设计器端文件路径解释。
 - 设计器目标确认后，用项目已有的端口运行 `fgc-cell plan --port ... --json`。记录源码目录、分支、HEAD 和本地改动，设计器预期与实际工程路径，以及目标页格。分离 HEAD 时 `source.branch` 为 `null`，仍可用 `source.commit` 核对基线。`source.dirty` 只说明源码工作树，`designer.unsavedChanges` 只说明设计器内存中的未保存状态，两者都无法读回设计器检出的磁盘差异。工程未保存时，即便目标代码和声明绑定一致，也要先请改动所有者核对工程级编辑。
 - 对照逐格的内联模块、锁中的扩展声明、产物中的扩展导入和 `frontendLibraries`、设计器回读引用。注册而无引用仅针对已读格位。移动 Cell 可声明 `forbiddenSourceDirectories` 和 `forbiddenFrontendLibraries`，桌面 Cell 可用 `requiredFrontendLibraries` 要求产物实际包含该扩展的导入。
@@ -66,10 +81,27 @@ git -C "<检出目录>" diff --cached --stat
 ## 在生成页验证角色和入口
 
 1. 优先复用当前浏览器已登录且已授权的会话，确认角色与验收场景一致。收到登录页时，自行用项目明确授权的测试账号通过既有安全渠道登录。如果没有已授权会话或可用凭据，第一次遇到登录门槛就请用户完成登录，或用当前运行环境的安全凭据请求功能取得所需信息。凭据只用于登录，报告和截图都避开密码、会话令牌及 Cookie。
-2. 打开同步本次返回的 locator，按目标页及格位确认元素属于本次 Cell。在 DOM 检查器搜索报告给出的 `[data-fgc-build="…"]`。标识匹配表示本次代码和库引用对应的 Cell 已渲染，绑定值、数据与角色权限仍需实测。遇到缺失或旧标识先核对调试站、入口和新一轮生成结果。
+2. 打开本次生成的 locator，按目标页及格位确认元素属于本次 Cell。编译器从 [#241](https://github.com/MangMax/forguncy-react-workspace/pull/241) 合入主线的 `152ee2b` 起提供 `data-fgc-build`。实际构建报告给出构建 ID 时，在 DOM 搜索对应的 `[data-fgc-build="…"]`，对不上就核对调试站、入口与生成版本。更早的 `067b765` 不生成该标识。若已核实实际构建器或自定义产物没有这个能力，走[源码重建和格位哈希](#源码重建和格位哈希)。两条路径都要实测绑定、数据、角色和可见行为。
 3. 核对有效行列尺寸。设计器回读目标格覆盖的实际行高、列宽、显式覆盖和合并范围，只有未单独设置的行列才用页面默认值。生成页在约定视口下测量对应容器的边界与溢出，记录设计尺寸及浏览器 CSS 像素。页面缩放、响应布局或滚动引入的差异要单独记录。
 4. 确认样式由构建入口导入，或由已声明的宿主样式、扩展或版本化静态资源提供。Cell 内联样式可从构建的资源记录及生成页的 `style[data-forguncy-cell-style]` 取证，外部样式可在生成页核对实际加载。选一个受该样式控制的元素，检查计算样式及窄视口表现。组件文字渲染成功或 mock 通过时，仍需核实真实页面的样式。
 5. 从真实业务入口走到结果。对多入口共用页面，用同一角色和样本逐条验证参数传入、事件处理和返回。涉及扩展行为时在运行页观察扩展资源或对应操作。记录入口、角色、样本条件、locator、格位、预期和实际标识、可观察结果与未执行项。
+
+### 源码重建和格位哈希
+
+1. **可重建源码。** 按交接记录用实际固定的构建工具、入口和锁文件重建到新目录。标准项目可运行下面的命令，自定义项目用其已声明的构建脚本。保留构建回报、产物路径及 `manifest.json`。按页名和格位选产物。重建报错或源代码缺失时，该格的来源证据未通过。
+
+   ```sh
+   node "<构建工具工作树>/packages/cell-project/src/cli.ts" build --project "<交付源码目录>" --out "<新输出目录>"
+   ```
+
+2. **逐格回读。** 先确认实际工程，再通过授权只读工具执行 `return await api.page.getCells({ pageName: "ExamplePage", range: "B4" });`，替换为目标页格。核对返回的行列坐标并保存完整的 `cellTypeProps.code` 到 UTF-8 JSON 的 `code`，同时记录请求的 `pageName` 和 `cell`。读取不到完整代码时标为不可观察。另将回读的 `frontendLibraries` 与本次产物清单逐项核对。
+
+   ```sh
+   node "<固定 Skill 目录>/scripts/compare-cell-code.mjs" "<新输出目录>/<实际产物>.js" "<格位回读>.json" "ExamplePage" B4
+   ```
+
+   脚本报告产物文件 SHA-256 及两边代码 SHA-256。代码摘要只去掉框架写入的 `/* fgc-sync … */` 行，保留其余字节对应的文本。它与 manifest 中包含库引用的 `fingerprint` 是不同字段。退出 0 表示代码匹配，1 表示代码不同，2 表示缺文件、缺代码或目标不符。相同的摘要只能核实设计器格位的代码。
+3. **运行结果。** 在本次生成的 URL 上从约定角色和样本重放操作，优先核对本次改动特有的文本或交互结果。记录生成入口、观察结果和未查项。旧工具链下分别汇报已重建源码、已回读匹配代码及浏览器通过的行为。缺少挂载标识时，运行页本身的字节版本仍不可观察。
 
 ### 可分享状态与 URL 直达
 
@@ -88,11 +120,12 @@ git -C "<检出目录>" diff --cached --stat
 | 权限和写入范围 | 用被授权角色访问受保护页，保存后回读同一策略。 | 用未登录会话直达受保护页，应出现登录或拒绝。提出改另一参与者的页时，缺该页授权就交给所有者。 |
 | 尺寸和样式 | 隔离页示例可设默认行列均为 32，给目标行设 640、目标列设 360。回读目标格设计尺寸 360 × 640，并在约定视口测容器。编译入口导入的 CSS 应命中一个可观察的计算样式。 | 保持同样的组件内容但省略 CSS import，结构仍可构建，计算样式会缺失。该夹具里只读默认值会错误地得到 32 × 32。 |
 | URL 直达 | 测试页声明可从 URL 初始化的 `view`，允许 `summary` 和 `detail`，默认 `summary`。在新标签页打开 `?view=detail`，应看到详情状态。 | 去掉 `view` 或打开 `?view=invalid`，应回到摘要。带同样参数的未登录会话仍受页面权限约束。 |
+| 旧版格位证据 | 用无 DOM 标识的产物与目标格回读比较。代码一致时输出双方相同的摘要。 | 改一处回读代码、换格位、清空代码或传不存在的产物，比较命令应非零退出。缺交付源码时重建本身应失败。 |
 
 框架源码仓根目录可运行下面的回归。它在本地对照 Git 基线、扩展声明与引用，以及存在和缺失 CSS import 时的样式。页面权限、有效行列尺寸和 URL 直达按表中场景在独立生成页验收。
 
 ```sh
-vp test --run packages/cell-project/src/worktree-delivery.test.ts packages/cell-compiler/src/cell-resources.test.ts
+vp test --run packages/cell-project/src/worktree-delivery.test.ts packages/cell-compiler/src/cell-resources.test.ts packages/cell-project/src/cli.test.ts packages/cell-project/src/designer-inspect.test.ts
 ```
 
 最终分别报告本地构建、设计器写入及回读、真实生成页所见版本、角色下的业务验收。缺少授权的隔离环境、账号或样本时，标明卡住的环节。

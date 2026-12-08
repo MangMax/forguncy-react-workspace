@@ -33,7 +33,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 
 先用 `fgc-cell --help` 确认所需子命令。已发布版本缺少命令时，使用包含该命令的源码仓 CLI，或等待对应版本发布。
 
-任务指定框架提交时，按[固定源码版本](https://github.com/MangMax/forguncy-react-workspace#固定源码版本)核对 `git rev-parse HEAD`，并从同一提交运行示例、CLI 和随库 Skill。已有全局 CLI 或 npm `preview` 标签只说明安装来源。
+任务指定框架提交时，按[固定源码版本](https://github.com/MangMax/forguncy-react-workspace#固定源码版本)核对 `git rev-parse HEAD`。全局 Skill 较旧时，显式读指定提交中的入口和相对引用。若验收指引与项目构建器各有固定版本，分别记录，构建继续用项目钉住的工具。[固定指引的读取和安装](references/runtime-acceptance.md#固定指引版本)
 
 ## 2. 识别起点、环境与连接
 
@@ -75,7 +75,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 3. **离线构建**：`fgc-cell build`（或 `pnpm build`），在 `.fgc/build/` 生成自包含 IIFE 与 `manifest.json`。产物仅供检查；`sync` 始终从源码重编。
 4. **只读计划**：离线 `fgc-cell plan` 在本地编译与审计。有授权端口时，`fgc-cell plan --port ./mcp-port.mjs` 读取已打开工程的身份、扩展清单与目标当前内容。`WOULD WRITE` 表示计划允许写这一格。端口模块由调用方提供，见 `examples/consumer-project/README.md`。
 5. **显式同步**：取得目标工程的写入授权后运行 `fgc-cell sync --port ./mcp-port.mjs`。它可能写目标 Cell、保存工程并生成页面。默认保护设计器人手修改，发现漂移返回 `refused`；仅在用户明确确认后才按 `fgc-cell --help` 使用 `--restore`、`--restore-all` 或 `--overwrite force`。相同产物再次同步返回 `unchanged` 属正常幂等结果。扩展上传另走有写入授权的 `restore-extension`。
-6. **真实活字格验证**：用 `sync` 输出的 locator 和挂载标识核对版本。按[生成页验收](references/runtime-acceptance.md#在生成页验证角色和入口)回读权限，核实真实布局和样式，有直达契约时从新标签页重放可分享链接。
+6. **真实活字格验证**：用本次生成的 locator 打开目标页。有构建标识时核对挂载版本，旧编译器走[源码重建和格位哈希](references/runtime-acceptance.md#源码重建和格位哈希)。按[生成页验收](references/runtime-acceptance.md#在生成页验证角色和入口)核实权限、真实布局和样式，有直达契约时从新标签页重放可分享链接。
 
 报错时先读诊断的 `code`、`remediation`、`fixOwner`，按根 `README.md`「常见失败与恢复」处理；锁与产物交由工具链生成，不手写 `fgc.lock.json` 或手改输出。
 

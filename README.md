@@ -207,7 +207,7 @@ pnpm plan -- --port ./mcp-port.mjs
 
 <!-- quickstart:end -->
 
-需要核对源码工作树与设计器工程的对应关系时，在 `runtime.designerProjectPath` 声明预期工程文件。连接计划会报告两边的路径、源码分支和 HEAD、目标代码和绑定差异以及逐格的库引用。设计器检出的 Git 状态、页面访问和布局需另行核对。同步成功后可用 locator 和报告中的 `data-fgc-build` 核对已挂载版本。可运行的跨页示例演练母版、桌面和移动子页的属性传入与事件回传。[验收指南](skills/using-forguncy-react/references/runtime-acceptance.md) · [参考示例](examples/architecture-flow/README.md)
+需要核对源码工作树与设计器工程的对应关系时，在 `runtime.designerProjectPath` 声明预期工程文件。连接计划会报告两边的路径、源码分支和 HEAD、目标代码和绑定差异以及逐格的库引用。设计器检出的 Git 状态、页面访问和布局需另行核对。构建工具提供 `data-fgc-build` 时，可用本次 locator 和标识核对已挂载版本。旧版按指引重建源码、比对格位代码、实测生成页。可运行的跨页示例演练母版、桌面和移动子页的属性传入与事件回传。[验收指南](skills/using-forguncy-react/references/runtime-acceptance.md) · [参考示例](examples/architecture-flow/README.md)
 
 ## 项目配置：`forguncy.config.ts`
 

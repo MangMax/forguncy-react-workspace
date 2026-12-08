@@ -26,6 +26,7 @@
  */
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -96,7 +97,11 @@ describe("the CLI's argument grammar", () => {
     for (const name of ["using-forguncy-react", "forguncy-frontend-library", "forguncy-react-dependency-selection"]) {
       expect(readFileSync(join(skills, name, "SKILL.md"), "utf8")).toContain(name);
     }
-    for (const path of ["using-forguncy-react/SKILL.md", "using-forguncy-react/references/runtime-acceptance.md"]) {
+    for (const path of [
+      "using-forguncy-react/SKILL.md",
+      "using-forguncy-react/references/runtime-acceptance.md",
+      "using-forguncy-react/scripts/compare-cell-code.mjs",
+    ]) {
       expect(readFileSync(join(skills, path))).toEqual(readFileSync(join(REPOSITORY_ROOT, "skills", path)));
     }
     const template = "forguncy-frontend-library/assets/monorepo-template/.gitignore";
@@ -105,6 +110,37 @@ describe("the CLI's argument grammar", () => {
     writeFileSync(policy, "local edit");
     expect((await cli(args, root)).code).not.toBe(0);
     expect(readFileSync(policy, "utf8")).toBe("local edit");
+  }, CASE_TIMEOUT_MS);
+
+  it("compares legacy Cell code with the installed Skill and refuses stale or missing evidence", async () => {
+    const root = projectRoot("legacy-cell-evidence");
+    expect((await cli(["install-skill", "--project", root], root)).code).toBe(0);
+    const script = join(root, ".agents", "skills", "using-forguncy-react", "scripts", "compare-cell-code.mjs");
+    const artifact = join(root, "legacy.js");
+    const observation = join(root, "readback.json");
+    const code = 'function App() { return "new content"; }\n';
+    const digest = createHash("sha256").update(code).digest("hex");
+    const stamp = `/* fgc-sync {"v":1,"artifact":"${digest}","code":"${digest}"} */\n`;
+    writeFileSync(artifact, code);
+    const pageName = "Evidence Page";
+    const writeObservation = (candidate: { cell: string; code?: string }) =>
+      writeFileSync(observation, JSON.stringify({ pageName, ...candidate }));
+    const compare = (path = artifact) => run(process.execPath, [script, path, observation, pageName, "B4"], { cwd: root });
+
+    writeObservation({ cell: "B4", code: stamp + code });
+    expect(JSON.parse((await compare()).stdout)).toEqual({
+      pageName, cell: "B4", artifactFileSha256: digest, artifactCodeSha256: digest, designerCodeSha256: digest, matches: true,
+    });
+    writeObservation({ cell: "B4", code: stamp + code.replace("new", "old") });
+    await expect(compare()).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining('"matches":false') });
+    writeObservation({ cell: "B4", code: stamp.trimEnd() + " void 0;\n" + code });
+    await expect(compare()).rejects.toMatchObject({ code: 1 });
+    writeObservation({ cell: "C4", code });
+    await expect(compare()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("does not match") });
+    writeObservation({ cell: "B4" });
+    await expect(compare()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("complete Cell code") });
+    writeObservation({ cell: "B4", code });
+    await expect(compare(join(root, "no-rebuilt-artifact.js"))).rejects.toMatchObject({ code: 2 });
   }, CASE_TIMEOUT_MS);
 
   it("initializes a buildable project and preserves existing work on retry", async () => {

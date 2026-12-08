@@ -464,7 +464,14 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   const project = requireValueProject(options);
   const pending: { target: string; source: Buffer }[] = [];
   const files = new Map<string, Buffer>();
-  for (const file of ["references/collaboration.md", "references/extension-assets.md", "references/runtime-acceptance.md", "references/static-assets.md", "SKILL.md"]) {
+  for (const file of [
+    "references/collaboration.md",
+    "references/extension-assets.md",
+    "references/runtime-acceptance.md",
+    "references/static-assets.md",
+    "scripts/compare-cell-code.mjs",
+    "SKILL.md",
+  ]) {
     const path = `skills/using-forguncy-react/${file}`;
     const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
       if (error.code !== "ENOENT") throw error;
