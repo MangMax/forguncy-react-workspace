@@ -265,6 +265,29 @@ function stringField(record: Record<string, unknown>, field: string, operation: 
   return value;
 }
 
+export async function readDesignerProjectSaveStatus(
+  callTool: DesignerCallTool,
+  request: ProjectSaveStatusRequest,
+): Promise<ProjectSaveStatus> {
+  const response = await callTool(DESIGNER_EXECUTE_TOOL, {
+    title: "Read designer project save status",
+    code: scriptFor({ request }, "return await api.app.getProjectSaveStatus(request);"),
+    permissionMode: "readAuto",
+  });
+  const result = valueOf(resultOf(response, "getProjectSaveStatus"), "getProjectSaveStatus");
+  const containsUnsavedChanges = result.containsUnsavedChanges;
+  if (typeof containsUnsavedChanges !== "boolean") {
+    throw new Error(
+      `\`api.app.getProjectSaveStatus\` answered without a boolean \`containsUnsavedChanges\`, so the sync cannot tell a clean project from an unread answer.`,
+    );
+  }
+  const currentFilePath = result.currentFilePath;
+  return {
+    containsUnsavedChanges,
+    ...(typeof currentFilePath === "string" && currentFilePath.trim() !== "" ? { currentFilePath } : {}),
+  };
+}
+
 /**
  * The generation call, as one script that works on both builds the repository knows of.
  *
@@ -443,30 +466,7 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
 
     // api.app.getProjectSaveStatus
     async getProjectSaveStatus(request: ProjectSaveStatusRequest): Promise<ProjectSaveStatus> {
-      const response = await callTool(DESIGNER_EXECUTE_TOOL, {
-        title: "sync: read project save status",
-        code: scriptFor({ request }, "return await api.app.getProjectSaveStatus(request);"),
-        permissionMode: "readAuto",
-      });
-      const result = valueOf(resultOf(response, "getProjectSaveStatus"), "getProjectSaveStatus");
-      // A boolean or a throw — never a default. `=== true` would turn a missing field, a
-      // renamed field or a truncated response into "the project is clean", and the executor
-      // would then skip `saveProject` and still report `written`: a mutation the repository
-      // never persisted, reported as a successful sync. #20 measured an explicit boolean in
-      // both the save-status and the save response, so interpreting *absence* as `false` has
-      // no evidence behind it. Same rule as `checkProjectErrors`' error count, and for the
-      // same reason.
-      const containsUnsavedChanges = result.containsUnsavedChanges;
-      if (typeof containsUnsavedChanges !== "boolean") {
-        throw new Error(
-          `\`api.app.getProjectSaveStatus\` answered without a boolean \`containsUnsavedChanges\`, so the sync cannot tell a clean project from an unread answer.`,
-        );
-      }
-      const currentFilePath = result.currentFilePath;
-      return {
-        containsUnsavedChanges,
-        ...(typeof currentFilePath === "string" && currentFilePath.trim() !== "" ? { currentFilePath } : {}),
-      };
+      return readDesignerProjectSaveStatus(callTool, request);
     },
 
     // api.app.saveProject

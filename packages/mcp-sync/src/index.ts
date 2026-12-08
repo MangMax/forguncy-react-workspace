@@ -20,6 +20,7 @@ export { FORGUNCY_SYNC_PORT_METHODS } from "./port.ts";
 export type { DesignerProjectGuard, ExtensionUploadPort, ForguncySyncPort, ProjectSaveStatus, ReadCellSourceResult } from "./port.ts";
 export { fingerprintArtifact, stripSyncMarker } from "./fingerprint.ts";
 export { diffDeclaredBindings } from "./bindings-sync.ts";
+export { DESIGNER_EXECUTE_TOOL, readDesignerProjectSaveStatus } from "./designer-transport.ts";
 export type { BindingFieldDrift } from "./bindings-sync.ts";
 export type { CellDivergence, CellOverwritePolicy, CellWriteAction, DeployedCellState } from "./divergence.ts";
 export { formatCellSyncPlan, planCellSync, planSetCellsDispatch } from "./sync-plan.ts";

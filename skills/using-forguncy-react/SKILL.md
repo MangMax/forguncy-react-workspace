@@ -11,6 +11,13 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 - **React Cell 负责**：单元格局部 UI 与交互状态、表单、图表、地图、Canvas/WebGL/3D、拖拽、动画、编辑器等。
 - **Workspace 共享包**：仅作编译期源码摊平进各消费 Cell，不作为运行时共享模块，也不进 `frontendLibraries`；跨 Cell 状态交给活字格页面或前端扩展。
 
+## 0. 真机任务先确认设计器目标
+
+1. 有现成且已授权的设计器 MCP 时，直接只读执行 `api.app.getProjectSaveStatus({})`，记录实际工程绝对路径和 `containsUnsavedChanges`。用任务确认的工程全路径核对。
+2. 需要核对端点与窗口归属时，运行一次 `fgc-cell designer inspect --expected-project "<目标工程绝对路径>" --json`。已知准确的 MCP 地址就加 `--endpoint "<MCP URL>"`。Windows 可按现有设计器进程的实际监听端口识别。此命令无需消费项目、构建或 port 模块。[识别与上报说明](references/runtime-acceptance.md#设计器目标识别)
+3. 一次检查仍无法确认唯一授权目标时，**立即通知用户或父会话**。写明预期与已读到的工程、窗口/PID、端点和未保存状态，指出缺哪项证据及需要对方确认的决定。暂停依赖目标的操作。等待新端点、工程切换或明确授权，避免重复探测。环境搭建、处理弹窗、查安装文件、启动实例和编写适配器应另有任务授权。
+4. 并行验收由协调者执行一次识别并共享结果。进入写入前，各次操作按授权重新核对实际工程、目标格位与保存状态。
+
 ## 1. 专项任务路由
 
 动手前先判别专项工作；命中则加载对应 Skill 并遵循其流程，其余继续本入口：

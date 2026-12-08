@@ -21,7 +21,7 @@
  *
  * ## Why `sync` has no default port
  *
- * There is no built-in MCP client, by design: an authorized designer connection is the caller's.
+ * The inspection client only reads project identity. An authorized sync connection is the caller's.
  * `--port ./mcp-port.mjs` imports a module whose default export (or named `port`) is a
  * `ForguncySyncPort`. Requiring it makes "sync without a designer" impossible to express, and the
  * argument's absence is a usage error rather than a silent dry run that looks like a deployment.
@@ -59,12 +59,20 @@ import {
 import { restoreExtension } from "./restore-extension.ts";
 import { recordStaticAsset, planStaticAssets, deployStaticAsset } from "./static-assets.ts";
 import { formatStaticAsset } from "./static-preflight.ts";
+import { designerPathIdentity } from "./designer-path.ts";
 
 const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/forguncy-react-workspace#试用全局-cli";
 
 const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell project.
 
 ${QUICKSTART}
+
+  fgc-cell designer inspect [--endpoint <MCP URL>] [--expected-project <absolute path>]
+                            [--timeout-ms <100-10000>] [--json]
+      Identify a designer without a Cell project or port module. Give an exact MCP URL,
+      or on Windows discover listeners of running Forguncy processes. Read-only.
+      Exit 0 means exactly one verified match for --expected-project. The report
+      includes the reason whenever the target could not be selected.
 
   fgc-cell init [--project <dir>]
       Create App.tsx and forguncy.config.mjs in a new Cell project.
@@ -120,7 +128,7 @@ interface ParsedArguments {
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
-const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run"]);
+const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "endpoint", "expected-project", "timeout-ms"]);
 
 /**
  * The options each verb actually reads. An option another verb owns is refused rather than
@@ -128,6 +136,7 @@ const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version
  * caller asked, which is the same fail-open shape as a misspelt flag — with a valid spelling.
  */
 const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
+  "designer inspect": new Set(["endpoint", "expected-project", "timeout-ms", "json", "help"]),
   init: new Set(["project", "help"]),
   "restore-extension": new Set(["library", "replace-version", "port", "project", "json", "help"]),
   "record-static": new Set(["project", "asset", "json", "help"]),
@@ -151,7 +160,9 @@ class UsageError extends Error {
  * consequences here.
  */
 function parseArguments(argv: readonly string[]): ParsedArguments {
-  const [command, ...rest] = argv;
+  const [command, ...rest] = argv[0] === "designer" && argv[1] === "inspect"
+    ? ["designer inspect", ...argv.slice(2)]
+    : argv;
   const options: Record<string, string | boolean> = {};
 
   for (let index = 0; index < rest.length; index += 1) {
@@ -291,6 +302,35 @@ async function loadPort(specifier: string, projectRoot: string): Promise<Forgunc
 /** Prints a machine-readable report, and nothing else, so a caller can pipe it. */
 function printJson(value: unknown): void {
   process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+async function runDesignerInspect(options: ParsedArguments["options"]): Promise<number> {
+  const rawEndpoint = options.endpoint;
+  let endpoint: URL | undefined;
+  if (typeof rawEndpoint === "string") {
+    try {
+      endpoint = new URL(rawEndpoint);
+    } catch {
+      throw new UsageError("--endpoint must be an absolute HTTP or HTTPS MCP URL.");
+    }
+    if (!["http:", "https:"].includes(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.hash) {
+      throw new UsageError("--endpoint must be an absolute HTTP or HTTPS MCP URL without credentials or a fragment.");
+    }
+  }
+  const expectedProject = typeof options["expected-project"] === "string" ? options["expected-project"] : undefined;
+  if (expectedProject !== undefined && designerPathIdentity(expectedProject) === null) {
+    throw new UsageError("--expected-project must be the absolute project path on the designer machine.");
+  }
+  const timeoutOption = options["timeout-ms"];
+  const timeoutMs = timeoutOption === undefined ? 2_000 : Number(timeoutOption);
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 10_000) {
+    throw new UsageError("--timeout-ms must be an integer between 100 and 10000.");
+  }
+  const { inspectDesigner, formatDesignerInspection } = await import("./designer-inspect.ts");
+  const report = await inspectDesigner({ endpoint, expectedProject, timeoutMs });
+  if (options.json === true) printJson({ command: "designer inspect", ...report });
+  else process.stdout.write(`${formatDesignerInspection(report)}\n`);
+  return report.selection.state === "matched" ? 0 : 1;
 }
 
 async function runBuild(options: ParsedArguments["options"]): Promise<number> {
@@ -484,6 +524,9 @@ async function main(argv: readonly string[]): Promise<number> {
       return 0;
     }
     switch (parsed.command) {
+      case "designer inspect":
+        enforceCommandOptions(parsed.command, parsed.options);
+        return await runDesignerInspect(parsed.options);
       case "init":
         return await runInit(parsed.options);
       case "record-static":
