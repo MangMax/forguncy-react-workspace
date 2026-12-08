@@ -33,7 +33,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { CELL_ARTIFACT_BANNER } from "@forguncy-react-workspace/cell-compiler";
-import { stampSyncMarker } from "@forguncy-react-workspace/mcp-sync/internal";
+import { planCellSync } from "@forguncy-react-workspace/mcp-sync";
 import { afterAll, describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
@@ -122,10 +122,18 @@ describe("the CLI's argument grammar", () => {
     const observation = join(root, "readback.json");
     const code = `${CELL_ARTIFACT_BANNER}\nfunction App() { return "new content"; }\n`;
     const digest = createHash("sha256").update(code).digest("hex");
-    const stamped = stampSyncMarker({ code, frontendLibraries: [] });
+    const pageName = "Evidence Page";
+    const plan = planCellSync({
+      target: { pageName, cell: "B4" },
+      artifact: { code, frontendLibraries: [] },
+      decisions: [],
+      deployed: { kind: "read", code: "" },
+      listings: [],
+    });
+    if (plan.write.kind !== "assembled") throw new Error("Expected the sync plan to assemble a stamped write.");
+    const stamped = plan.write.stampedCode;
     const stamp = stamped.split("\n")[1]!;
     writeFileSync(artifact, code);
-    const pageName = "Evidence Page";
     const writeObservation = (candidate: { cell: string; code?: string }) =>
       writeFileSync(observation, JSON.stringify({ pageName, ...candidate }));
     const compare = (path = artifact) => run(process.execPath, [script, path, observation, pageName, "B4"], { cwd: root });
