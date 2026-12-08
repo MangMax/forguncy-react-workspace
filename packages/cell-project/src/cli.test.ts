@@ -32,6 +32,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { CELL_ARTIFACT_BANNER } from "@forguncy-react-workspace/cell-compiler";
+import { stampSyncMarker } from "@forguncy-react-workspace/mcp-sync/internal";
 import { afterAll, describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
@@ -118,22 +120,40 @@ describe("the CLI's argument grammar", () => {
     const script = join(root, ".agents", "skills", "using-forguncy-react", "scripts", "compare-cell-code.mjs");
     const artifact = join(root, "legacy.js");
     const observation = join(root, "readback.json");
-    const code = 'function App() { return "new content"; }\n';
+    const code = `${CELL_ARTIFACT_BANNER}\nfunction App() { return "new content"; }\n`;
     const digest = createHash("sha256").update(code).digest("hex");
-    const stamp = `/* fgc-sync {"v":1,"artifact":"${digest}","code":"${digest}"} */\n`;
+    const stamped = stampSyncMarker({ code, frontendLibraries: [] });
+    const stamp = stamped.split("\n")[1]!;
     writeFileSync(artifact, code);
     const pageName = "Evidence Page";
     const writeObservation = (candidate: { cell: string; code?: string }) =>
       writeFileSync(observation, JSON.stringify({ pageName, ...candidate }));
     const compare = (path = artifact) => run(process.execPath, [script, path, observation, pageName, "B4"], { cwd: root });
 
-    writeObservation({ cell: "B4", code: stamp + code });
+    writeObservation({ cell: "B4", code: stamped });
     expect(JSON.parse((await compare()).stdout)).toEqual({
       pageName, cell: "B4", artifactFileSha256: digest, artifactCodeSha256: digest, designerCodeSha256: digest, matches: true,
     });
-    writeObservation({ cell: "B4", code: stamp + code.replace("new", "old") });
+    writeFileSync(artifact, stamped);
+    writeObservation({ cell: "B4", code });
+    expect(JSON.parse((await compare()).stdout)).toMatchObject({
+      artifactFileSha256: createHash("sha256").update(stamped).digest("hex"),
+      artifactCodeSha256: digest,
+      designerCodeSha256: digest,
+      matches: true,
+    });
+    writeFileSync(artifact, code);
+    writeObservation({ cell: "B4", code: stamped.replace("new content", "old content") });
     await expect(compare()).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining('"matches":false') });
-    writeObservation({ cell: "B4", code: stamp.trimEnd() + " void 0;\n" + code });
+    writeObservation({ cell: "B4", code: stamped.replace(stamp, stamp + " void 0;") });
+    await expect(compare()).rejects.toMatchObject({ code: 1 });
+
+    const template = `${CELL_ARTIFACT_BANNER}\nfunction App() { return \`\n${stamp}\n\`; }\n`;
+    writeFileSync(artifact, template);
+    writeObservation({ cell: "B4", code: template.replace(digest, "0".repeat(64)) });
+    await expect(compare()).rejects.toMatchObject({ code: 1 });
+    writeFileSync(artifact, code);
+    writeObservation({ cell: "B4", code: stamped.replace(stamp, stamp.replace('"v":1', '"v":2')) });
     await expect(compare()).rejects.toMatchObject({ code: 1 });
     writeObservation({ cell: "C4", code });
     await expect(compare()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("does not match") });
