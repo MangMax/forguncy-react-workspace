@@ -24,9 +24,11 @@ export function sourceEvidence(root: string) {
   const status = worktree === null ? null : git("status", "--porcelain=v2", "--branch", "--untracked-files=normal");
   const lines = status?.split(/\r?\n/) ?? [];
   const commit = lines.find(line => line.startsWith("# branch.oid "))?.slice("# branch.oid ".length);
+  const branch = lines.find(line => line.startsWith("# branch.head "))?.slice("# branch.head ".length);
   return {
     root,
     worktree,
+    branch: branch === undefined || branch === "(detached)" ? null : branch,
     commit: commit === undefined || commit === "(initial)" ? null : commit,
     dirty: status === null ? null : lines.some(line => !line.startsWith("#") && line !== ""),
   };
@@ -61,6 +63,8 @@ export async function designerEvidence(expected: string | undefined, port: Forgu
       ...(unsavedChanges === null ? ["project save status"] : []),
       "changes outside inspected target Cells",
       "the source of project-level unsaved changes",
+      "Git state of the designer checkout",
+      "page access policy and effective layout",
       "undeclared bindings and designer event command bodies",
       "generated page behavior and actual extension loads",
     ],
@@ -109,9 +113,10 @@ export function targetEvidence(
 }
 
 export function formatDesignerEvidence(source: ReturnType<typeof sourceEvidence>, designer: DesignerEvidence | null): string[] {
+  const branch = source.branch ?? (source.commit === null ? "(unobservable)" : "(detached)");
   const lines = [
     `Source: ${source.root}`,
-    `Worktree: ${source.worktree ?? "(unobservable)"}; HEAD: ${source.commit ?? "(unobservable)"}; local changes: ${source.dirty ?? "unobservable"}`,
+    `Worktree: ${source.worktree ?? "(unobservable)"}; branch: ${branch}; HEAD: ${source.commit ?? "(unobservable)"}; local changes: ${source.dirty ?? "unobservable"}`,
   ];
   if (designer === null) return lines;
   return [...lines,

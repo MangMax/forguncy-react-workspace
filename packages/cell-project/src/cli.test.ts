@@ -26,11 +26,14 @@
  */
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
+import { CELL_ARTIFACT_BANNER } from "@forguncy-react-workspace/cell-compiler";
+import { planCellSync } from "@forguncy-react-workspace/mcp-sync";
 import { afterAll, describe, expect, it } from "vitest";
 
 const run = promisify(execFile);
@@ -96,14 +99,76 @@ describe("the CLI's argument grammar", () => {
     for (const name of ["using-forguncy-react", "forguncy-frontend-library", "forguncy-react-dependency-selection"]) {
       expect(readFileSync(join(skills, name, "SKILL.md"), "utf8")).toContain(name);
     }
-    const runtimeAcceptance = "using-forguncy-react/references/runtime-acceptance.md";
-    expect(readFileSync(join(skills, runtimeAcceptance))).toEqual(readFileSync(join(REPOSITORY_ROOT, "skills", runtimeAcceptance)));
+    for (const path of [
+      "using-forguncy-react/SKILL.md",
+      "using-forguncy-react/references/runtime-acceptance.md",
+      "using-forguncy-react/scripts/compare-cell-code.mjs",
+    ]) {
+      expect(readFileSync(join(skills, path))).toEqual(readFileSync(join(REPOSITORY_ROOT, "skills", path)));
+    }
     const template = "forguncy-frontend-library/assets/monorepo-template/.gitignore";
     expect(readFileSync(join(skills, template))).toEqual(readFileSync(join(REPOSITORY_ROOT, ".agents/skills", template)));
     const policy = join(skills, "forguncy-react-dependency-selection/scripts/select_dependency.mjs");
     writeFileSync(policy, "local edit");
     expect((await cli(args, root)).code).not.toBe(0);
     expect(readFileSync(policy, "utf8")).toBe("local edit");
+  }, CASE_TIMEOUT_MS);
+
+  it("compares legacy Cell code with the installed Skill and refuses stale or missing evidence", async () => {
+    const root = projectRoot("legacy-cell-evidence");
+    expect((await cli(["install-skill", "--project", root], root)).code).toBe(0);
+    const script = join(root, ".agents", "skills", "using-forguncy-react", "scripts", "compare-cell-code.mjs");
+    const artifact = join(root, "legacy.js");
+    const observation = join(root, "readback.json");
+    const code = `${CELL_ARTIFACT_BANNER}\nfunction App() { return "new content"; }\n`;
+    const digest = createHash("sha256").update(code).digest("hex");
+    const pageName = "Evidence Page";
+    const plan = planCellSync({
+      target: { pageName, cell: "B4" },
+      artifact: { code, frontendLibraries: [] },
+      decisions: [],
+      deployed: { kind: "read", code: "" },
+      listings: [],
+    });
+    if (plan.write.kind !== "assembled") throw new Error("Expected the sync plan to assemble a stamped write.");
+    const stamped = plan.write.stampedCode;
+    const stamp = stamped.split("\n")[1]!;
+    writeFileSync(artifact, code);
+    const writeObservation = (candidate: { cell: string; code?: string }) =>
+      writeFileSync(observation, JSON.stringify({ pageName, ...candidate }));
+    const compare = (path = artifact) => run(process.execPath, [script, path, observation, pageName, "B4"], { cwd: root });
+
+    writeObservation({ cell: "B4", code: stamped });
+    expect(JSON.parse((await compare()).stdout)).toEqual({
+      pageName, cell: "B4", artifactFileSha256: digest, artifactCodeSha256: digest, designerCodeSha256: digest, matches: true,
+    });
+    writeFileSync(artifact, stamped);
+    writeObservation({ cell: "B4", code });
+    expect(JSON.parse((await compare()).stdout)).toMatchObject({
+      artifactFileSha256: createHash("sha256").update(stamped).digest("hex"),
+      artifactCodeSha256: digest,
+      designerCodeSha256: digest,
+      matches: true,
+    });
+    writeFileSync(artifact, code);
+    writeObservation({ cell: "B4", code: stamped.replace("new content", "old content") });
+    await expect(compare()).rejects.toMatchObject({ code: 1, stdout: expect.stringContaining('"matches":false') });
+    writeObservation({ cell: "B4", code: stamped.replace(stamp, stamp + " void 0;") });
+    await expect(compare()).rejects.toMatchObject({ code: 1 });
+
+    const template = `${CELL_ARTIFACT_BANNER}\nfunction App() { return \`\n${stamp}\n\`; }\n`;
+    writeFileSync(artifact, template);
+    writeObservation({ cell: "B4", code: template.replace(digest, "0".repeat(64)) });
+    await expect(compare()).rejects.toMatchObject({ code: 1 });
+    writeFileSync(artifact, code);
+    writeObservation({ cell: "B4", code: stamped.replace(stamp, stamp.replace('"v":1', '"v":2')) });
+    await expect(compare()).rejects.toMatchObject({ code: 1 });
+    writeObservation({ cell: "C4", code });
+    await expect(compare()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("does not match") });
+    writeObservation({ cell: "B4" });
+    await expect(compare()).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining("complete Cell code") });
+    writeObservation({ cell: "B4", code });
+    await expect(compare(join(root, "no-rebuilt-artifact.js"))).rejects.toMatchObject({ code: 2 });
   }, CASE_TIMEOUT_MS);
 
   it("initializes a buildable project and preserves existing work on retry", async () => {
