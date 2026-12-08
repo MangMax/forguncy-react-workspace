@@ -466,7 +466,9 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   const files = new Map<string, Buffer>();
   for (const file of [
     "references/collaboration.md",
+    "references/designer-target-and-baseline.md",
     "references/extension-assets.md",
+    "references/permissions-and-delivery.md",
     "references/runtime-acceptance.md",
     "references/static-assets.md",
     "scripts/compare-cell-code.mjs",

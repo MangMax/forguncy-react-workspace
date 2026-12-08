@@ -37,7 +37,7 @@ metadata:
 3. **排队**（Agent）：正面信号只缩小范围、不是证明；风险信号要实测，不是假定坏掉。
 4. **实测 probe**（脚本）：对候选跑确定性 probe，拿到 `facts` / `risks` / `validation` / `environment`。probe 只测量，不决定策略。
 5. **定策略**（Agent）：按 `references/strategies-and-evidence.md` 在 `host` / `inline` / `extension` / `replace` 中选一个，理由必须由 probe 证据支撑。
-6. **记录并校验**（脚本）：`audit` 校验决策，`record` 写入 `fgc.lock.json`；不可记录的决策会被拒绝而不是写进去。
+6. **记录并校验**（脚本）：先核对[证据类型与扩展身份](references/decision-recording.md#证据类型与扩展身份)，用 `audit` 校验决策、`record` 写入 `fgc.lock.json`；`status` 报 `install-graph-unknown` 时走[安装树不可核实时](references/decision-recording.md#安装树不可核实时)。
 
 ## 命令
 
@@ -118,42 +118,23 @@ node $S status --project $W
 `evals/walkthrough.test.ts` 读的**就是**这一段与上面 `decisions/` 里的文件，逐条执行它们。
 文档与示例因此不可能各自漂移：改错了文档，测试会失败。
 
-真机已验证过的决策要写入 `target` 时，必须传一个本地 hook 让 `runtime-smoke` 真的执行：
+真机已验证过并写入 `target`、或用真实清单覆盖默认项目扩展目录时：
 
 ```bash
-# hook.mjs: export default () => ({ facts: [...], risks: [...] });
+# 真机 smoke hook（export default () => ({ facts: [...], risks: [...] })）
 node $S record --project <projectRoot> --runtime-smoke ./hook.mjs --decision decision.json
-```
 
-`extension` 决策会被拿去和已验证扩展目录比对。**默认目录是该项目的映射集**：`--project`
-所指目录 `forguncy.config.ts` 里 `extensions.mappings` 声明、并经与编译器同一个出口规范化的行，
-所以项目自己声明的自定义扩展在这里与内置扩展同等可校验，无需改仓库源码（#87）。
-用真实清单覆盖它：
-
-```bash
-# 项目根的 forguncy.config.ts 已声明该扩展时，不需要这个 flag
+# 覆盖默认项目 extensions.mappings 目录（项目 forguncy.config.ts 已声明时无需此参数）
 node $S record --project <projectRoot> --extension-catalog listing.json --decision decision.json
 ```
 
-清单只确认身份，不建立"哪个 npm 包由哪个扩展提供"的关系——那条关系只写在声明的映射行里。
-缺 bundle / types 的修复者是扩展包，global 对不上的修复者是映射行，拒绝里会带上对应的
-`fix owner`。
-
-`audit` 与 `record` 跑**同一套**检查，凡是 `record` 能靠**读取**判定并拒绝的条件都在其中：
-
-1. conformance —— 这条记录是否**真实**（`libraryId` 等是否来自已验证目录）；
-2. 候选锁自身的 validation —— 这份文档是否**可接受**（`writeFgcLock` 会执行的那套，含 #8 对 `extension`/`replace` 的 rationale 要求）；
-3. 证据路径 preflight —— 将要 cite 的 `fgc-evidence/<hash>.json` 若已存在，其字节必须与本次 report 一致（不存在则没问题，`record` 会创建）。
-
-因此 `audit` 说 `recordable: true` 而 `record` 却拒绝的情况不会发生——否则就等于告诉调用者「可以写了」。所有问题汇总在同一个 `problems` 字段里。
-
-决策文件由 **Agent** 产出，脚本从不代填。字段与示例见 `references/decision-recording.md`。
+`audit` 与 `record` 执行同一套只读校验（conformance、锁校验与 `fgc-evidence/` 路径预检），任一不通过即拒绝写入；决策文件由 **Agent** 产出，脚本从不代填。完整字段、扩展清单与 `fix owner` 规则见[记录决策](references/decision-recording.md)。
 
 ## 环境要求
 
-- Node ≥ 24（仓库 `engines`）；脚本用 Node 的类型剥离直接跑工作区 TypeScript，无构建步骤。
-- probe 需要一个**已安装**该包的 project root：`--project examples/probe-proving-cases`（含 `es-toolkit`、`@embedpdf/pdfium`）或你自己的示例目录。没安装的包 probe 会拒绝启动——probe 描述的是真实产物。
-- `install-graph-unknown` 时，按[安装树不可核实](references/decision-recording.md#安装树不可核实时)检查安装根与包管理器记录，再决定是否重记。首次填写扩展或报告证据时，先核对[证据类型与扩展身份](references/decision-recording.md#证据类型与扩展身份)。
+- Node ≥ 24（仓库 `engines`）；脚本直接以 Node 类型剥离运行工作区 TypeScript，无构建步骤。
+- `probe` 需要已安装该包的 project root（如 `--project examples/probe-proving-cases` 或目标项目目录）；未安装的包会拒绝启动。
+- 遇到 `install-graph-unknown` 或首次填写扩展/报告证据时，分别按[安装树不可核实时](references/decision-recording.md#安装树不可核实时)与[证据类型与扩展身份](references/decision-recording.md#证据类型与扩展身份)核对。
 
 ## 资产与参考件
 
@@ -162,5 +143,5 @@ node $S record --project <projectRoot> --extension-catalog listing.json --decisi
 - `references/ownership-and-roles.md`：归属边界、四种角色、平台冲突规则、三条必须教会的判断（路由 / 跨 Cell 状态 / 远程数据）。
 - `references/candidate-research.md`：研究方式、正面/风险/替换信号、PDF 类"不要盲目选知名包"的范例。
 - `references/strategies-and-evidence.md`：四种策略的语义、各自欠什么证据、repair recipe 的三个条件。
-- `references/decision-recording.md`：决策文件字段、`fgc.lock.json`、新鲜度与何时重测。
+- `references/decision-recording.md`：决策文件字段、证据类型与扩展身份、`fgc.lock.json`、新鲜度与 `install-graph-unknown` 排查。
 - `references/report-and-handoff.md`：报告字段（本地/真机分开）、何时移交给 `forguncy-frontend-library` 打扩展包。

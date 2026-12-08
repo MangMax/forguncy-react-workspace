@@ -40,9 +40,9 @@
 
 ### 证据类型与扩展身份
 
-决策输入的 `evidence[].kind` 使用锁契约的四个值 `spec-issue`、`probe`、`pull-request`、`runtime-observation`。本次 probe 的本地报告由 `record` 自动引用。`runtime-observation` 要指向实际运行页的观测。扩展目录的版本、身份或 ZIP 校验结果写在各自的字段中，并引用能核对来源的 Issue 或 PR。
-
-`extension` 决策至少提供 `extensionVersion` 或 `extensionIdentity`。用当前工程的 `listFrontendLibraries` 观察安装的稳定 ID、全局名、版本和可用的完整性值；自管 ZIP 则用实际资产与项目清单核对发布身份。区分 ZIP 文件自身 SHA-256 与其 bundle 完整性，两者各自用于对应的校验。历史示例可以说明字段格式或固定示例所需资产，实际业务工程的值要对应它部署的扩展。离线 probe 可以记录依赖决策，真实清单、版本、身份和运行页验收各自要在有对应证据时才报已验证。
+- **证据类型**：决策输入的 `evidence[].kind` 仅使用锁契约的四个值：`spec-issue`、`probe`、`pull-request`、`runtime-observation`。本次本地 probe 报告由 `record` 自动引用；`runtime-observation` 必须指向实际运行页观测，且提交或引用的证据须脱敏（不含账号、密码、令牌、Cookie、会话或认证库）。扩展目录的版本、身份或 ZIP 校验结果写在各自字段中，并引用可核对来源的 Issue 或 PR。
+- **扩展身份与版本**：`extension` 决策至少提供 `extensionVersion` 或 `extensionIdentity`。工程已有扩展通过当前工程的 `listFrontendLibraries` 观察稳定 ID、全局名、版本和可用完整性值；自管 ZIP 用实际资产与项目清单核对发布身份。区分 ZIP 文件自身 SHA-256 与其 bundle 完整性，各自用于对应校验。
+- **实测边界**：历史示例只说明字段格式或固定示例资产，业务工程的值必须对应其实际部署的扩展。离线 probe 可以记录依赖决策；真实清单、版本、身份和运行页验收各自有对应证据时才报已验证。
 
 ### 决策文件里**没有** `artifactEvidence`
 
@@ -260,9 +260,12 @@ export default ({ report, output }) => ({
 
 ### 安装树不可核实时
 
-`install-graph-unknown` 表示本次缺少可比对的安装图证据。先核对报告里的项目根、锁文件所在的安装根和所用包管理器。确认安装已完成，包管理器的安装记录可读。pnpm 的实际虚拟仓库位置看安装根的 `node_modules/.modules.yaml` 中的 `virtualStoreDir`，再检查涉及路径是否可读，链接是否能解析到有效包目录。失效的 hoist 链接会让当前已安装树无法被验证，即使项目能解析候选包的入口。
+`install-graph-unknown` 表示本次缺少可比对的安装图证据，按以下顺序排查：
 
-若已确认安装有缺损，先用项目锁和钉定包管理器完成安装。在共享工作树不便修复时，可在短路径的干净检出中重装并复现。重新运行 `status`，区分安装树仍不可读、安装图确实变化、扩展版本或身份只能在有设计器清单时观察这三种结果。安装树可读后，再根据新鲜度重测受影响的记录。
+1. 核对报告中的项目根、锁文件所在安装根和所用包管理器，确认安装已完成且包管理器安装记录可读。
+2. pnpm 的实际虚拟仓库位置查看安装根 `node_modules/.modules.yaml` 的 `virtualStoreDir`，检查涉及路径是否可读、链接是否解析到有效包目录（失效的 hoist 链接会让已安装树无法验证，即便项目仍能解析候选包入口）。
+3. 确认安装缺损后，用项目锁和钉定包管理器完成安装；在共享工作树不便修复时，可在短路径的干净检出中重装并复现。
+4. 重新运行 `status`，区分三类结果：安装树仍不可读、安装图确实变化、扩展版本或身份仅在有设计器清单时可观察。安装树可读后，再按新鲜度重测受影响的记录。
 
 ## 本地 vs 真机
 

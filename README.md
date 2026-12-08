@@ -56,7 +56,7 @@
 - 已在项目内安装本版本 CLI，运行 `pnpm exec fgc-cell designer inspect --expected-project "<设计器端工程绝对路径>" --json`。已有本版本的全局 CLI 可在任意目录直接运行 `fgc-cell designer inspect`。
 - 已装好依赖的本版本源码仓，在仓库根运行 `node packages/cell-project/src/cli.ts designer inspect --expected-project "<设计器端工程绝对路径>" --json`。无需构建 Cell。
 
-给定 `--endpoint "<MCP URL>"` 时仅检查指定端点。命令只读取监听、MCP 握手、工具、工程路径和未保存状态，只有唯一的预期工程匹配才返回 0。两个入口都不可用时，立即报告缺少可用入口并暂停。不要读取或解包 `.fgcc`、查哈希、扫备份，或用进程列表代替工程回读。[目标识别与上报](skills/using-forguncy-react/references/runtime-acceptance.md#设计器目标识别)
+给定 `--endpoint "<MCP URL>"` 时仅检查指定端点。命令只读取监听、MCP 握手、工具、工程路径和未保存状态，只有唯一的预期工程匹配才返回 0。两个入口都不可用时，立即报告缺少可用入口并暂停。不要读取或解包 `.fgcc`、查哈希、扫备份，或用进程列表代替工程回读。[目标识别与上报](skills/using-forguncy-react/references/designer-target-and-baseline.md#设计器目标识别)
 
 <a id="试用全局-cli"></a>
 
