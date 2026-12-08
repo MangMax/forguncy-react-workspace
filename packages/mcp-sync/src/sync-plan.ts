@@ -224,6 +224,8 @@ export interface SyncStepPlan {
 export type CellSyncGate = "ready" | "skipped" | "refused";
 
 export interface PlanCellSyncOptions extends SyncCellInput {
+  /** A caller's unsatisfied designer project precondition, independent of overwrite policy. */
+  readonly projectBlock?: string;
   /** The decisions the artifact was compiled against. Required: half of the reference check. */
   readonly decisions: Parameters<typeof verifyExtensionReferences>[0]["decisions"];
   /**
@@ -342,6 +344,11 @@ export function planCellSync(options: PlanCellSyncOptions): CellSyncPlan {
 
   const { artifact } = options;
   const declaredDiagnostics: SyncDiagnostic[] = [];
+  if (options.projectBlock !== undefined) {
+    declaredDiagnostics.push(createSyncDiagnostic("designer-project-precondition", cellTargetLabel(options.target), {
+      detail: options.projectBlock,
+    }));
+  }
 
   const unstampedCode = stripSyncMarker(artifact.code);
   // Held as a value rather than pushed straight into the list, because it also decides

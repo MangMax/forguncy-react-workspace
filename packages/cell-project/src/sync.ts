@@ -30,7 +30,7 @@
  * same reason `mcp-sync`'s own report does.
  */
 
-import { cellTargetLabel, executeCellSyncBatch } from "@forguncy-react-workspace/mcp-sync";
+import { cellTargetLabel, executeCellSyncBatch, resolveCellSyncTargets } from "@forguncy-react-workspace/mcp-sync";
 import type {
   CellOverwritePolicy,
   CellSyncBatchReport,
@@ -45,9 +45,22 @@ import { staticPreflight } from "./static-preflight.ts";
 import { cellAssetRequirements, formatAssetStatuses, projectAssetStatuses, projectExtensionAssets } from "./extension-asset-status.ts";
 import type { ProjectExtensionAssetStatus } from "./extension-asset-status.ts";
 import { requireCompiledCells } from "./compiled-cells.ts";
+import { designerEvidence, formatDesignerEvidence, observeSyncPort, readSyncedTarget, sourceEvidence, targetEvidence } from "./designer-evidence.ts";
+import type { DesignerEvidence } from "./designer-evidence.ts";
+import { builtDelivery, designerDelivery, formatDelivery } from "./cell-delivery.ts";
+import { planProjectAgainstPort } from "./plan.ts";
 
 /** One target's outcome, in the report's vocabulary. */
 export interface SyncedCellReport {
+  readonly target: { readonly pageName: string; readonly cell: string };
+  readonly preSyncComparison: ReturnType<typeof targetEvidence>;
+  readonly delivery: ReturnType<typeof builtDelivery> & ReturnType<typeof designerDelivery>;
+  readonly readBack: {
+    readonly comparison: ReturnType<typeof targetEvidence>;
+    readonly designerReferences: readonly string[] | null;
+    readonly error: string | null;
+  } | null;
+  readonly runtimeEvidence: { readonly buildId: string; readonly selector: string } | null;
   readonly cellId: string;
   readonly label: string;
   readonly status: CellSyncRun["status"] | "transport-failure" | "not-attempted";
@@ -73,6 +86,8 @@ export interface SyncedCellReport {
 
 /** What one explicit sync did. */
 export interface ProjectSyncReport {
+  readonly source: ReturnType<typeof sourceEvidence>;
+  readonly designer: DesignerEvidence;
   readonly extensionAssets: readonly ProjectExtensionAssetStatus[];
   readonly root: string;
   readonly portDescription: string;
@@ -142,7 +157,7 @@ const NO_DIAGNOSTICS: readonly { readonly code: string; readonly message: string
  * A `refused` run changed nothing by definition, and the union says so rather than requiring a
  * field that would always be false.
  */
-function outcomeOf(outcome: CellSyncBatchReport["outcomes"][number]): SyncedCellReport {
+function outcomeOf(outcome: CellSyncBatchReport["outcomes"][number]): Omit<SyncedCellReport, "target" | "delivery" | "preSyncComparison" | "runtimeEvidence" | "readBack"> {
   const cellId = outcome.cellId;
 
   if (outcome.kind === "run") {
@@ -205,19 +220,55 @@ function outcomeOf(outcome: CellSyncBatchReport["outcomes"][number]): SyncedCell
 export async function syncProject(build: ProjectBuild, options: SyncProjectOptions): Promise<ProjectSyncReport> {
   const cells = compiledCells(build);
   const registry = build.project.registry;
+  resolveCellSyncTargets(registry, cells.map(cell => cell.cellId));
 
   const preflight = staticPreflight(build.project.root, cells.map(cell => cell.cellId), options.userFile, true);
   if (preflight.errors.length) throw new Error(preflight.errors.join("\n"));
   const assets = projectExtensionAssets(build.project.root);
+  const expected = registry.runtime.designerProjectPath;
+  const designer = await designerEvidence(expected, options.port);
+  const source = sourceEvidence(build.project.root);
+  const context = {
+    root: build.project.root,
+    portDescription: options.portDescription ?? "caller-supplied port",
+    source,
+    designer,
+  };
+  if (designer.block !== null) {
+    const reason = designer.block;
+    const plan = await planProjectAgainstPort(build, options);
+    return {
+      ...context,
+      mutated: [],
+      uncertain: [],
+      stoppedEarly: false,
+      extensionAssets: plan.report.extensionAssets,
+      cells: plan.report.cells.map(cell => ({
+        cellId: cell.cellId,
+        label: cell.label,
+        target: cell.target,
+        preSyncComparison: cell.comparison,
+        delivery: cell.delivery,
+        readBack: null,
+        status: "refused",
+        mutated: false,
+        diagnostics: [{ code: "designer-project-precondition", message: reason, fixOwner: "project-state" }],
+        runtimeUrl: null,
+        runtimeEvidence: null,
+        transportFailure: null,
+      })),
+    };
+  }
+  const observations = cells.map((): Parameters<typeof observeSyncPort>[2] => ({}));
   const report = await executeCellSyncBatch(
     registry,
-    cells.map(cell => ({
+    cells.map((cell, index) => ({
       cellId: cell.cellId,
       artifact: cell.artifact,
       // The Cell's own local projection, per Cell: #4 defines a strategy per
       // `(packageName, cellTarget)`, and the artifact was compiled against exactly this list.
       decisions: cellLockOf(build.project, cell.cellId).decisions,
-      port: options.port,
+      port: observeSyncPort(options.port, expected, observations[index]!),
       ...cellAssetRequirements(build.project, cell.cellId, assets),
       // The binding declaration the registry carries (#178). Passed per Cell so the sync takes over
       // exactly the declared fields; the batch executor defaults to this same registry value, so an
@@ -233,13 +284,34 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
     },
   );
 
+  const actualCells: SyncedCellReport[] = [];
+  for (const [index, outcome] of report.outcomes.entries()) {
+    const cell = cells[index]!;
+    const observation = observations[index]!;
+    const target = { pageName: outcome.target.pageName, cell: outcome.target.cell };
+    const summary = outcomeOf(outcome);
+    const buildId = cell.artifact.runtimeBuildId;
+    const bindings = registry.require(cell.cellId).bindings;
+    const runtimeEvidence = summary.runtimeUrl === null || buildId === undefined
+      ? null : { buildId, selector: `[data-fgc-build="${buildId}"]` };
+    const readBack = summary.runtimeUrl === null ? null : await readSyncedTarget(options.port, expected, target);
+    actualCells.push({
+      ...summary, target, runtimeEvidence,
+      preSyncComparison: targetEvidence(observation.read, cell.artifact.code, bindings, target.pageName),
+      delivery: { ...builtDelivery(build.project, cell.cellId, cell.artifact), ...designerDelivery(observation.read, observation.listings) },
+      readBack: readBack === null ? null : {
+        comparison: targetEvidence(readBack.read, cell.artifact.code, bindings, target.pageName),
+        designerReferences: designerDelivery(readBack.read, undefined).designerReferences,
+        error: readBack.error,
+      },
+    });
+  }
   return {
-    root: build.project.root,
-    portDescription: options.portDescription ?? "caller-supplied port",
+    ...context,
     mutated: report.mutatedTargets.map(cellTargetLabel),
     uncertain: report.uncertainTargets.map(cellTargetLabel),
     stoppedEarly: report.stoppedEarly,
-    cells: report.outcomes.map(outcome => outcomeOf(outcome)),
+    cells: actualCells,
     extensionAssets: projectAssetStatuses(assets, build.project, cells, new Map(report.outcomes.flatMap(outcome =>
       outcome.kind === "run" ? [[outcome.cellId, outcome.run.plan] as const] : []))),
   };
@@ -248,7 +320,7 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
 /** The report as lines a terminal or a PR body can carry. */
 export function formatProjectSyncReport(report: ProjectSyncReport): string {
   const lines: string[] = [
-    `Project: ${report.root}`,
+    ...formatDesignerEvidence(report.source, report.designer),
     `Port: ${report.portDescription}`,
     "",
   ];
@@ -256,9 +328,20 @@ export function formatProjectSyncReport(report: ProjectSyncReport): string {
   lines.push(...formatAssetStatuses(report.extensionAssets));
   for (const cell of report.cells) {
     lines.push(`Cell ${cell.cellId} -> ${cell.label}: ${cell.status}${cell.mutated ? " (project changed)" : ""}`);
+    lines.push(`  Before sync — target code: ${cell.preSyncComparison.code}; declared bindings: ${cell.preSyncComparison.bindings}`);
+    for (const row of cell.preSyncComparison.bindingDrift ?? []) lines.push(`    ${row.field}: expected ${JSON.stringify(row.declared)}, read ${JSON.stringify(row.readBack)}`);
+    lines.push("  Dependency evidence from the pre-sync read:", ...formatDelivery(cell.delivery, cell.delivery));
+    if (cell.readBack !== null) {
+      lines.push(
+        `  Read-back — target code: ${cell.readBack.comparison.code}; declared bindings: ${cell.readBack.comparison.bindings}`,
+        `  Read-back library references: ${cell.readBack.designerReferences?.join(", ") || (cell.readBack.designerReferences === null ? "(unobserved)" : "(none)")}`,
+      );
+      if (cell.readBack.error !== null) lines.push(`  Read-back error: ${cell.readBack.error}`);
+    }
     if (cell.runtimeUrl !== null) {
       lines.push(`  locator: ${cell.runtimeUrl}`);
     }
+    if (cell.runtimeEvidence !== null) lines.push(`  Expected mounted build selector: ${cell.runtimeEvidence.selector}`);
     for (const diagnostic of cell.diagnostics) {
       lines.push(`  ${diagnostic.code} (fix owner: ${diagnostic.fixOwner}): ${diagnostic.message}`);
     }

@@ -77,6 +77,7 @@ interface InterceptionResolver {
   readonly fallThroughResolutions: Map<string, Set<string>>;
   readonly hostFindings: Map<string, HostBridgeDiagnostic>;
   readonly extensionFindings: Map<string, ExtensionExternalDiagnostic>;
+  readonly extensionLibraryByModule: ReadonlyMap<string, string>;
   /** Consulted once with no references, so a plan-level finding cannot hide. */
   readonly primeDiagnostics: () => void;
 }
@@ -129,6 +130,7 @@ export function createInterceptionResolver(
   const referencedPackages = new Set<string>();
   const hostFindings = new Map<string, HostBridgeDiagnostic>();
   const extensionFindings = new Map<string, ExtensionExternalDiagnostic>();
+  const extensionLibraryByModule = new Map<string, string>();
   const hostPlans = new Map<string, HostBridgePlan>();
   const extensionPlans = new Map<string, ExtensionExternalsPlan>();
 
@@ -217,9 +219,11 @@ export function createInterceptionResolver(
     if (extensionPlan.activation === "stated" && extensionPlan.wireable) {
       const extension = extensionPlan.interceptions.find(candidate => candidate.moduleId === specifier);
       if (extension !== undefined) {
+        const id = `${EXTENSION_VIRTUAL_PREFIX}${specifier}`;
+        extensionLibraryByModule.set(id, extension.libraryId);
         return {
           kind: "source",
-          id: `${EXTENSION_VIRTUAL_PREFIX}${specifier}`,
+          id,
           source: extension.source,
           moduleType: "commonjs",
         };
@@ -235,6 +239,7 @@ export function createInterceptionResolver(
     fallThroughResolutions,
     hostFindings,
     extensionFindings,
+    extensionLibraryByModule,
     primeDiagnostics: () => {
       // Consulted once with no references: decision-vs-mapping contradictions are
       // reported even when the entry imports nothing bare, so a broken decision

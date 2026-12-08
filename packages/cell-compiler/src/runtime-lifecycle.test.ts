@@ -271,7 +271,9 @@ const REACT_STUB = `
 globalThis.React = {
   version: "19.2.7",
   Fragment: Symbol.for("react.fragment"),
-  createElement: function (type, props) { return { type: type, props: props || {} }; },
+  createElement: function (type, props, ...children) {
+    return { type: type, props: children.length ? { ...props, children } : props || {} };
+  },
   useState: function (initial) { return [initial, function () {}]; },
   useEffect: function () {},
   useMemo: function (factory) { return factory(); },
@@ -357,9 +359,8 @@ function evaluateArtifact(realm: PageRealm, code: string, key: string): MountedE
   let lastError: unknown;
   const renderWithPropsValue = (props: unknown): unknown => {
     const element = App(props);
-    const component = element.type as (props: unknown) => unknown;
     try {
-      return expandTree(component(element.props));
+      return expandTree(element);
     } catch (error) {
       lastError = error;
       throw error;

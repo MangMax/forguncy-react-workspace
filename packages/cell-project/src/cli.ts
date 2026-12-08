@@ -382,7 +382,7 @@ async function runSync(options: ParsedArguments["options"]): Promise<number> {
   // refused, failed, never attempted, or a transport failure. It is a result rather than a crash,
   // so it is reported fully and then affects the exit code, which is what lets a pipeline notice.
   const incomplete = report.cells.filter(cell => cell.status !== "written" && cell.status !== "unchanged");
-  return incomplete.length === 0 ? 0 : 1;
+  return incomplete.length === 0 && report.designer.block === null ? 0 : 1;
 }
 
 /** The project root, from `--project` or the process's own directory. */
@@ -423,7 +423,7 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
   const project = requireValueProject(options);
   const pending: { target: string; source: Buffer }[] = [];
   const files = new Map<string, Buffer>();
-  for (const file of ["references/collaboration.md", "references/extension-assets.md", "references/static-assets.md", "SKILL.md"]) {
+  for (const file of ["references/collaboration.md", "references/extension-assets.md", "references/runtime-acceptance.md", "references/static-assets.md", "SKILL.md"]) {
     const path = `skills/using-forguncy-react/${file}`;
     const source = await readFile(new URL(`../../${path}`, import.meta.url)).catch(error => {
       if (error.code !== "ENOENT") throw error;

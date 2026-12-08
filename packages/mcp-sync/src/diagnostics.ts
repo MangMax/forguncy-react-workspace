@@ -82,6 +82,7 @@ export const CONTRACT_SYNC_DIAGNOSTIC_CODES = [
   "extension-decision-unusable",
   "library-reference-mismatch",
   "sync-capability-unestablished",
+  "designer-project-precondition",
 ] as const;
 
 export type ContractSyncDiagnosticCode = (typeof CONTRACT_SYNC_DIAGNOSTIC_CODES)[number];
@@ -241,6 +242,16 @@ export const SYNC_DIAGNOSTIC_RULES: Readonly<Record<SyncDiagnosticCode, SyncDiag
     fixOwner: "project-state",
     breaksGuarantees: ["runtime-locator-returned"],
     blocksMutation: false,
+  },
+  "designer-project-precondition": {
+    code: "designer-project-precondition",
+    origin: "sync-contract",
+    label: "Designer project precondition",
+    states: "The expected designer project could not be verified as active and clean.",
+    remediation: "Confirm the active project path and reconcile pending project edits before syncing.",
+    fixOwner: "project-state",
+    breaksGuarantees: [],
+    blocksMutation: true,
   },
   "cell-diverged": {
     code: "cell-diverged",

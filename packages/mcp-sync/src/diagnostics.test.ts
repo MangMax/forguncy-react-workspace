@@ -44,6 +44,7 @@ const BLOCKING_CODES: readonly SyncDiagnosticCode[] = [
   "extension-decision-unusable",
   "library-reference-mismatch",
   "sync-capability-unestablished",
+  "designer-project-precondition",
 ];
 
 const NON_BLOCKING_CODES: readonly SyncDiagnosticCode[] = [

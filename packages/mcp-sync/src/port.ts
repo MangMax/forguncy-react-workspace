@@ -335,12 +335,12 @@ export type ProjectSaveStatusRequest = Record<string, never>;
  * which is what turns #19's "save if the contract requires it" into an answerable
  * question instead of a policy someone remembered.
  *
- * The rest of the product's response (`currentFilePath`, `canSave`, `message`) is
- * deliberately not carried: nothing in the flow branches on it, and a field carried
- * "for completeness" is a field a later reader assumes is load-bearing.
+ * `currentFilePath` also identifies the project for a caller that pins a designer destination.
  */
 export interface ProjectSaveStatus {
   readonly containsUnsavedChanges: boolean;
+  /** Designer-side file path when the active project has one and the port exposes it. */
+  readonly currentFilePath?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -468,15 +468,21 @@ export interface ForguncySyncPort {
    * transport never inspects the brand — it is a compile-time barrier at the call site,
    * which is where the mistake would otherwise be made.
    */
-  readonly setCells: (request: IssuedSetCellsRequest) => Promise<void>;
+  readonly setCells: (request: IssuedSetCellsRequest, guard?: DesignerProjectGuard) => Promise<void>;
   /** Read whether the project has unsaved changes, so the save step can be conditional. */
   readonly getProjectSaveStatus: (request: ProjectSaveStatusRequest) => Promise<ProjectSaveStatus>;
   /** Persist the project to its current file path. */
-  readonly saveProject: () => Promise<ProjectSaveResult>;
+  readonly saveProject: (guard?: DesignerProjectGuard) => Promise<ProjectSaveResult>;
   /** Report the project's current error count. */
   readonly checkProjectErrors: () => Promise<ProjectErrorReport>;
   /** Generate the page and report the runtime locator for browser verification. */
-  readonly generatePageAsync: (request: GeneratePageRequest) => Promise<GeneratedPage>;
+  readonly generatePageAsync: (request: GeneratePageRequest, guard?: DesignerProjectGuard) => Promise<GeneratedPage>;
+}
+
+export interface DesignerProjectGuard {
+  readonly currentFilePath: string;
+  readonly requireClean?: boolean;
+  readonly expectedCell?: ReadCellSourceResult;
 }
 
 /**

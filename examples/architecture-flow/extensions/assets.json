@@ -1,0 +1,9 @@
+{
+  "assets": [
+    {
+      "libraryId": "tanstack-query",
+      "version": "5.102.8",
+      "ownership": "external"
+    }
+  ]
+}

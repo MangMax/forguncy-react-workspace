@@ -10,6 +10,7 @@
  * Split out of `artifact.ts` by #162, under the shape-stabilisation Spec #152.
  */
 
+import { createHash } from "node:crypto";
 import { CELL_RUNTIME_BINDING_CONTRACT } from "@forguncy-react-workspace/core";
 import type { CellEntryKind, DependencyDecision, FrontendLibraryReference } from "@forguncy-react-workspace/core";
 
@@ -52,10 +53,14 @@ function artifactOf(
   code: string,
   frontendLibraries: readonly FrontendLibraryReference[],
   module: BundledCellModule,
+  runtimeBuildId: string | undefined,
 ): CompileCellResult {
   return {
     code,
     frontendLibraries,
+    ...(module.inlinedModules === undefined ? {} : { inlinedModules: module.inlinedModules }),
+    ...(module.extensionModules === undefined ? {} : { extensionModules: module.extensionModules }),
+    ...(runtimeBuildId === undefined ? {} : { runtimeBuildId }),
     ...(module.inlinedPackageSizes === undefined ? {} : { inlinedPackageSizes: module.inlinedPackageSizes }),
     ...(module.resources === undefined ? {} : { inlinedResources: module.resources }),
   };
@@ -100,12 +105,13 @@ export function assembleCellArtifact(input: AssembleCellArtifactInput): CompileC
   const assetDiagnostics = auditEmittedAssets(module.emittedAssets ?? []);
   const collection = collectFrontendLibraries(dependencies);
 
-  const wrapper = renderCellEntryWrapper({
+  const wrapperOptions = {
     ...(input.entryKind === undefined ? {} : { entryKind: input.entryKind }),
     // The wrapper may only publish live props when the binding that declares the variable is
     // in this artifact; the bundler's report is the only source that knows (#83).
     runtimeBinding: module.runtimeBindingGenerated === true,
-  });
+  };
+  const wrapper = renderCellEntryWrapper(wrapperOptions);
 
   const wrapperSource = wrapper.status === "emitted" ? wrapper.source : "";
   // The artifact-scope props variable, declared *outside* the bundle and *before* it (#83).
@@ -157,7 +163,12 @@ export function assembleCellArtifact(input: AssembleCellArtifactInput): CompileC
   const heightAdaptive = input.heightAdaptive ?? true;
   const autoHeight = heightAdaptive ? renderAutoHeightInjection() : "";
   const prefix = livePropsDeclaration + styleInstaller + renderCellTapHighlight() + autoHeight;
-  const code = `${CELL_ARTIFACT_BANNER}\n${prefix}${module.code}\n${wrapperSource}\n`;
+  const head = `${CELL_ARTIFACT_BANNER}\n${prefix}${module.code}\n`;
+  const runtimeBuildId = wrapper.status !== "emitted" || module.inlinedModules === undefined
+    ? undefined
+    : createHash("sha256").update(JSON.stringify([head, wrapperSource, collection.libraries])).digest("hex");
+  const marked = runtimeBuildId === undefined ? wrapper : renderCellEntryWrapper({ ...wrapperOptions, runtimeBuildId });
+  const code = `${head}${marked.status === "emitted" ? marked.source : ""}\n`;
 
   // The origin arithmetic needs the prefix's real length, because the bundle no longer
   // starts at "banner + newline" once a declaration, an installer or the injection sits
@@ -199,14 +210,14 @@ export function assembleCellArtifact(input: AssembleCellArtifactInput): CompileC
       status: "rejected",
       diagnostics,
       ...(wrapper.status === "emitted"
-        ? { artifact: artifactOf(code, collection.libraries, module) }
+        ? { artifact: artifactOf(code, collection.libraries, module, runtimeBuildId) }
         : {}),
     };
   }
 
   return {
     status: "compiled",
-    artifact: artifactOf(code, collection.libraries, module),
+    artifact: artifactOf(code, collection.libraries, module, runtimeBuildId),
     entryKind: wrapper.kind,
   };
 }

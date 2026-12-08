@@ -21,7 +21,7 @@
  */
 
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve, win32 } from "node:path";
 
 import {
   CELL_ALLOWED_FIELDS,
@@ -116,6 +116,7 @@ export type ConfigDiagnosticCode =
   | "dependency-decision-in-config"
   // Cell level.
   | "invalid-cell-id"
+  | "invalid-cell-dependency-boundary"
   | "invalid-cell"
   | "unknown-cell-field"
   // Host-binding declarations (#178). Owned by `bindings-config.ts`, folded into this
@@ -231,12 +232,16 @@ export interface RegisteredCell {
    * only; the sync layer never reads it.
    */
   readonly heightMode: CellHeightMode;
+  readonly forbiddenSourceDirectories?: readonly string[];
+  readonly requiredFrontendLibraries?: readonly string[];
+  readonly forbiddenFrontendLibraries?: readonly string[];
 }
 
 /** Project/runtime target assumptions, with defaults applied. */
 export interface NormalizedRuntimeTarget {
   readonly forguncyVersion?: string;
   readonly projectAlias?: string;
+  readonly designerProjectPath?: string;
   readonly codeMarkerNamespace: string;
   /** Project-relative lock path. */
   readonly dependencyLockPath: string;
@@ -352,7 +357,8 @@ function isInsideProjectRoot(root: string, absolute: string): boolean {
  */
 function collectPortabilityDiagnostics(value: unknown, path: string, out: ConfigDiagnostic[]): void {
   if (typeof value === "string") {
-    const problem = machineSpecificPathProblem(value);
+    // The designer file can live on another machine or in a different worktree.
+    const problem = path === "config.runtime.designerProjectPath" ? undefined : machineSpecificPathProblem(value);
     if (problem !== undefined) {
       out.push(
         diag(
@@ -530,6 +536,9 @@ function resolveDeclaredPath(
 }
 
 interface ResolvedCell {
+  readonly forbiddenSourceDirectories?: readonly string[];
+  readonly requiredFrontendLibraries?: readonly string[];
+  readonly forbiddenFrontendLibraries?: readonly string[];
   readonly id: string;
   readonly entry: ResolvedEntry;
   readonly target: NormalizedCellTarget;
@@ -610,6 +619,14 @@ function validateCell(
   const output = validateOutputOverride(raw.output, `${path}.output`, out);
 
   const heightMode = validateCellLayoutMode(raw.layout, `${path}.layout`, out);
+  const forbiddenSourceDirectories = validateDependencyBoundary(raw.forbiddenSourceDirectories, `${path}.forbiddenSourceDirectories`, out, value =>
+    !isAbsolute(value) && !win32.isAbsolute(value) && !value.includes("\\") && !/^[A-Za-z]:/.test(value) &&
+    isInsideProjectRoot(options.root, resolve(options.root, value)) && resolve(options.root, value) !== options.root
+      ? relative(options.root, resolve(options.root, value)).replaceAll("\\", "/")
+      : undefined,
+  );
+  const requiredFrontendLibraries = validateDependencyBoundary(raw.requiredFrontendLibraries, `${path}.requiredFrontendLibraries`, out, value => value);
+  const forbiddenFrontendLibraries = validateDependencyBoundary(raw.forbiddenFrontendLibraries, `${path}.forbiddenFrontendLibraries`, out, value => value);
 
   // The host-binding declaration (#178), validated through its own module and folded into the
   // same diagnostics list — one error type, one round trip, the convention the extension
@@ -638,9 +655,29 @@ function validateCell(
     fixture,
     output,
     heightMode,
+    ...(forbiddenSourceDirectories === undefined ? {} : { forbiddenSourceDirectories }),
+    ...(requiredFrontendLibraries === undefined ? {} : { requiredFrontendLibraries }),
+    ...(forbiddenFrontendLibraries === undefined ? {} : { forbiddenFrontendLibraries }),
     ...(bindings === undefined ? {} : { bindings }),
     bindingsWarnings: bindingsResult.ok ? bindingsResult.warnings : [],
   };
+}
+
+function validateDependencyBoundary(
+  raw: unknown,
+  path: string,
+  out: ConfigDiagnostic[],
+  normalize: (value: string) => string | undefined,
+): readonly string[] | undefined {
+  if (raw === undefined) return undefined;
+  const values = Array.isArray(raw)
+    ? raw.map(value => isNonEmptyString(value) ? normalize(value.trim()) : undefined)
+    : [undefined];
+  if (values.some(value => value === undefined)) {
+    out.push(diag("invalid-cell-dependency-boundary", path, "Expected an array of library ids or project-relative directories inside the project, according to the field."));
+    return undefined;
+  }
+  return [...new Set(values as string[])];
 }
 
 /**
@@ -867,6 +904,15 @@ function validateRuntime(
   }
 
   let codeMarkerNamespace = DEFAULT_CODE_MARKER_NAMESPACE;
+  let designerProjectPath: string | undefined;
+  if (raw.designerProjectPath !== undefined) {
+    if (!isNonEmptyString(raw.designerProjectPath) || /^(?:[A-Za-z]:(?![\\/])|[A-Za-z][\w+.-]*:\/\/|~(?:[\\/]|$))|\0/.test(raw.designerProjectPath.trim())) {
+      out.push(diag("invalid-runtime-field", `${path}.designerProjectPath`, "Expected a designer project file path."));
+      return undefined;
+    }
+    const value = raw.designerProjectPath.trim();
+    designerProjectPath = isAbsolute(value) || win32.isAbsolute(value) ? value : resolve(root, value);
+  }
   if (raw.codeMarkerNamespace !== undefined) {
     if (typeof raw.codeMarkerNamespace !== "string" || !MARKER_NAMESPACE_PATTERN.test(raw.codeMarkerNamespace)) {
       out.push(
@@ -911,6 +957,7 @@ function validateRuntime(
     runtime: {
       forguncyVersion,
       projectAlias,
+      ...(designerProjectPath === undefined ? {} : { designerProjectPath }),
       codeMarkerNamespace,
       dependencyLockPath,
       dependencyLockPathAbsolute: resolve(root, dependencyLockPath),
@@ -1082,6 +1129,9 @@ export function createCellRegistry(config: unknown, options: CreateCellRegistryO
     id: cell.id,
     entry: cell.entry.authored,
     entryPath: cell.entry.absolute,
+    ...(cell.forbiddenSourceDirectories === undefined ? {} : { forbiddenSourceDirectories: cell.forbiddenSourceDirectories }),
+    ...(cell.requiredFrontendLibraries === undefined ? {} : { requiredFrontendLibraries: cell.requiredFrontendLibraries }),
+    ...(cell.forbiddenFrontendLibraries === undefined ? {} : { forbiddenFrontendLibraries: cell.forbiddenFrontendLibraries }),
     target: cell.target,
     fixture: cell.fixture?.authored,
     fixturePath: cell.fixture?.absolute,

@@ -97,7 +97,7 @@ import type { CellArtifactDiagnostic } from "./diagnostics.ts";
 import { createCellArtifactDiagnostic, dedupeCellArtifactDiagnostics } from "./diagnostics.ts";
 import { CELL_RUNTIME_BINDING_ID } from "./runtime-binding.ts";
 import { CELL_ASSET_INLINE_LIMIT_BYTES, CellResourcePolicyError, isRegularFile } from "./cell-resources.ts";
-import { createInterceptionResolver, createResourceState, resolveCellSpecifier, resolveResourceModule } from "./rolldown-bundler-hooks.ts";
+import { createInterceptionResolver, createResourceState, EXTENSION_VIRTUAL_PREFIX, resolveCellSpecifier, resolveResourceModule } from "./rolldown-bundler-hooks.ts";
 import type { ResourceResolutionState } from "./rolldown-bundler-hooks.ts";
 import {
   byCodeThenSubject,
@@ -466,6 +466,15 @@ async function bundleWithRolldown(
     .sort();
   const externalImports = [...entryChunk.imports].sort();
   const moduleIds = Object.keys(entryChunk.modules);
+  const renderedIds = moduleIds.filter(id => (entryChunk.modules[id]?.renderedLength ?? 0) > 0);
+  const inlinedModules = renderedIds
+    .filter(id => path.isAbsolute(id))
+    .map(id => path.relative(dir, id).replaceAll("\\", "/"))
+    .sort();
+  const extensionModules = renderedIds.flatMap(id => {
+    const libraryId = resolver.extensionLibraryByModule.get(id);
+    return libraryId === undefined ? [] : [{ moduleId: id.slice(EXTENSION_VIRTUAL_PREFIX.length), libraryId }];
+  }).sort((a, b) => a.moduleId < b.moduleId ? -1 : a.moduleId > b.moduleId ? 1 : 0);
   const inlinedPackages = inlinedPackageNames(moduleIds);
   const inlinedPackageSizes = inlinedPackageSizesOf(entryChunk.modules);
   // Bare specifiers whose resolved module actually landed in the entry chunk
@@ -533,6 +542,8 @@ async function bundleWithRolldown(
     code: entryChunk.code,
     externalImports,
     inlinedPackages,
+    inlinedModules,
+    extensionModules,
     inlinedPackageSizes,
     inlinedSpecifiers,
     emittedAssets,

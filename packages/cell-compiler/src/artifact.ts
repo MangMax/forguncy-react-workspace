@@ -89,6 +89,10 @@ export interface CompileCellResult {
   readonly code: string;
   /** The frontend libraries ReactCellType must resolve before this cell's entry runs. */
   readonly frontendLibraries: readonly FrontendLibraryReference[];
+  readonly inlinedModules?: readonly string[];
+  readonly extensionModules?: readonly { readonly moduleId: string; readonly libraryId: string }[];
+  /** Identifies the code and library references from a mounted Cell's DOM. */
+  readonly runtimeBuildId?: string;
   /**
    * What each flattened package contributed to `code`, in rendered characters.
    *
@@ -147,6 +151,8 @@ export interface InlinedPackageSize {
 export interface BundledCellModule {
   /** The artifact body: one script, no runtime chunk loading. */
   readonly code: string;
+  readonly inlinedModules?: CompileCellResult["inlinedModules"];
+  readonly extensionModules?: CompileCellResult["extensionModules"];
   /** Specifiers the bundler left external rather than flattening. Every one is a violation. */
   readonly externalImports?: readonly string[];
   /** Packages the bundler flattened into `code`. */

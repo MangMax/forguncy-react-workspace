@@ -1,0 +1,18 @@
+{
+  "packageName": "@tanstack/react-query",
+  "role": "cell-local-ui",
+  "strategy": "extension",
+  "rationale": "The reference consumes the existing project-wide TanStack Query module from its installed frontend library. The desktop Cell uses its key formatter for presentation only and leaves application data and state with Forguncy.",
+  "globalName": "TanStackQuery",
+  "libraryId": "tanstack-query",
+  "extensionVersion": "5.102.8",
+  "extensionIdentity": "sha256:37df6a5941008a3de11d76d481ff9ab43331e6ed0b278a0ada69f803710bde3e",
+  "cellTarget": "desktop",
+  "imports": ["hashKey"],
+  "evidence": [
+    {
+      "kind": "spec-issue",
+      "reference": "https://github.com/MangMax/forguncy-react-workspace/issues/12"
+    }
+  ]
+}

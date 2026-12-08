@@ -240,6 +240,7 @@ export interface RenderCellEntryWrapperInput {
    * that does not know must therefore get the plain wrapper.
    */
   readonly runtimeBinding?: boolean;
+  readonly runtimeBuildId?: string;
 }
 
 export type CellEntryWrapperRender =
@@ -293,7 +294,13 @@ export function renderCellEntryWrapper(input: RenderCellEntryWrapperInput = {}):
   // `support.template` is narrowed by the guard above; `liveTemplate` is narrowed by the
   // refusal above it, so `wantLive` true means it is a string. The `?? support.template`
   // is for the type system only — the branch cannot be taken.
-  const template = wantLive ? (liveTemplate ?? support.template) : support.template;
+  let template = wantLive ? (liveTemplate ?? support.template) : support.template;
+  if (input.runtimeBuildId !== undefined) {
+    const marker = `React.createElement("span", { hidden: true, "data-fgc-build": ${JSON.stringify(input.runtimeBuildId)} })`;
+    template = template!.replace(/React\.createElement\(\{\{component\}\}, (?:this\.)?props\)/, element =>
+      `React.createElement(React.Fragment, null, ${element}, ${marker})`,
+    );
+  }
   return {
     status: "emitted",
     kind,
