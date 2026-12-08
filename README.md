@@ -10,7 +10,7 @@
 - `vp dev`：用普通 React 工程开发 Cell，本地即时看到效果，不需要同步到活字格。
 - `pnpm build`：编译自包含的 Cell 脚本与 `manifest.json`，**不连接**任何活字格工程。
 - `pnpm plan`：离线检查“一次同步会做什么”；接上授权端口后只读检查设计器，**仍然不写**。
-- `pnpm sync -- --port ...`：显式同步，是**唯一**会写设计器的命令。
+- `pnpm sync -- --port ...`：显式写入 Cell，并按需保存及生成。扩展恢复另走 `restore-extension`。
 - 依赖选型由 Skill 驱动确定性 probe，决策记进 `fgc.lock.json`，不靠猜测。
 
 **当前阶段（如实说明）**：v0.1 架构验证阶段，不是可直接用于生产的完整工具链。运行时契约的 pinned 目标是 **`12.0.102.0`**（`12.0.101.0` / `12.0.100.0` 仅作历史证据，不再是目标）；v0.1 Epic gate [#25] 与首个可用版本真机 gate [#107] 均已在 `12.0.102.0` 上端到端验收并关闭。**本地与 CI 全绿仍不是活字格运行时兼容证明**；后续改动都要在真实设计器与生成页面上重新验证，不继承这次验收。
@@ -62,6 +62,12 @@ pnpm exec fgc-cell --help
 ```
 
 提交 `pnpm-lock.yaml`。首次安装或升级到刚发布的版本时，用 `pnpm view fgc-cell@preview version --registry=https://registry.npmjs.org/` 核对标签。标签指向目标版本后，执行 `pnpm add -D --save-exact fgc-cell@<目标版本>`，再用 `pnpm list fgc-cell --depth=0` 核对已安装版本。
+
+#### 固定源码版本
+
+验收指定了 Git 提交时，从该提交使用示例和工具。在源码工作树切到指定提交，记录 `git rev-parse HEAD`，在仓库根执行 `pnpm install --frozen-lockfile`，然后在示例目录运行其脚本。`pnpm view fgc-cell@preview version gitHead --json` 可查看发布标签及包提供的提交元数据。标签的版本号不能确立它与指定提交一致；提交元数据缺失或不匹配时使用源码仓，独立项目需要 tarball 时在该提交执行下方打包命令，再安装生成的本地文件并运行其 `install-skill`。
+
+Windows 检出若报 `Filename too long`，优先选择短路径并在检出前只为该 Git 仓库启用长路径。首次克隆可用 `git clone -c core.longpaths=true <仓库地址> <短目录>`；已有克隆可用 `git config --local core.longpaths true` 后重试检出。依赖安装后出现 `install-graph-unknown` 走[安装树核对](.agents/skills/forguncy-react-dependency-selection/references/decision-recording.md#安装树不可核实时)。
 
 `install-skill` 将入口 `using-forguncy-react`、扩展打包 `forguncy-frontend-library` 和依赖选型 `forguncy-react-dependency-selection` 连同脚本和模板安装到项目的 `.agents/skills/`。独立项目的选型脚本使用项目中已安装的 `fgc-cell`。两个专项 Skill 的维护入口在库的 `.agents/skills/`。也可以使用 `pnpm exec fgc-cell install-skill --project ./my-project` 指定项目。
 

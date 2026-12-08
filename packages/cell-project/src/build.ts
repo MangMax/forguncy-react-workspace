@@ -531,6 +531,11 @@ export function formatProjectBuildReport(report: ProjectBuildReport): string {
     }`,
     `Lock: ${report.hasLock ? "recorded decisions present" : "no recorded decisions. Workspace source and host-provided modules can be used directly. Record a decision in fgc.lock.json before using other packages."}`,
   ];
+  if (report.cells.some(cell => cell.withheld.some(entry => entry.stalenessReasons.includes("install-graph-unknown")))) {
+    lines.push(
+      "install-graph-unknown: The recorded and current install graphs could not be compared. Check the install root, package-manager record, and dependency links before re-recording the decision.",
+    );
+  }
 
   // Suspicious-declaration warnings the registry carried (#178). Non-blocking by construction —
   // the build ran — so they are printed where the report is read rather than thrown where it

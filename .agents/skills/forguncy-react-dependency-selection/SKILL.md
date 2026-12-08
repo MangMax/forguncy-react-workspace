@@ -153,6 +153,7 @@ node $S record --project <projectRoot> --extension-catalog listing.json --decisi
 
 - Node ≥ 24（仓库 `engines`）；脚本用 Node 的类型剥离直接跑工作区 TypeScript，无构建步骤。
 - probe 需要一个**已安装**该包的 project root：`--project examples/probe-proving-cases`（含 `es-toolkit`、`@embedpdf/pdfium`）或你自己的示例目录。没安装的包 probe 会拒绝启动——probe 描述的是真实产物。
+- `install-graph-unknown` 时，按[安装树不可核实](references/decision-recording.md#安装树不可核实时)检查安装根与包管理器记录，再决定是否重记。首次填写扩展或报告证据时，先核对[证据类型与扩展身份](references/decision-recording.md#证据类型与扩展身份)。
 
 ## 资产与参考件
 

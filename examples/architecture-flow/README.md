@@ -1,5 +1,7 @@
 # 母版、两个子页与 Cell 属性往返
 
+单个移动详情只需宿主查询、属性和返回事件时，从[移动走访摘要](../visit-summary-mobile/README.md)起步。此示例适合确实要交付两种页面布局，并需要展示桌面扩展如何隔离的项目。
+
 从本目录运行以下命令。工作区首次使用先在仓库根目录运行 `pnpm install --frozen-lockfile`。
 
 ```sh
@@ -24,3 +26,5 @@ pnpm demo
 页面属性统一经过 A2，再由两个 Cell 的 `caseId = A2` 属性公式读取。Cell 发出事件后由活字格命令决定跳转和接收方式，跨页路径与样本都留在宿主。两个 Cell 都编译 `shared/CaseAction.tsx`，桌面专用的 `hashKey` 通过前端扩展提供。示例仅用它生成 DOM 上的演示键，业务数据和查询仍归活字格。
 
 本地 `demo` 覆盖编译产物、属性传入和事件回调，宿主的实际页面配置、扩展装载顺序与返回命令需在独立设计器和生成页核验。活字格的页面属性与页面事件介绍见官方课程。[活字格页面属性、命令与事件](https://learn.grapecity.com.cn/CRS_detail?courseid=CRS-20260312-00001)
+
+本例的 `extension.decision.json` 固定了 `extension-query` 历史记录里的扩展版本与身份。迁移到其他工程时，从该工程的安装清单或实际部署的扩展资产取得对应字段。[历史记录与验证范围](../extension-query/README.md)

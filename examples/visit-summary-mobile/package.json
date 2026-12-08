@@ -1,0 +1,20 @@
+{
+  "name": "@examples/visit-summary-mobile",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "fgc-cell build",
+    "plan": "fgc-cell plan",
+    "demo": "pnpm build && node demo.mjs"
+  },
+  "dependencies": {
+    "@forguncy-react-workspace/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@forguncy-react-workspace/cell-project": "workspace:*",
+    "@forguncy-react-workspace/core": "workspace:*",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  }
+}

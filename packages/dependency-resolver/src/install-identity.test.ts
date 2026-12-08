@@ -28,7 +28,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative as relativePath } from "node:path";
 
@@ -1716,6 +1716,34 @@ describe("#94: identity comes from the install graph, not from a declaration", (
       return (await readInstallGraphIdentity(root)).installedTree;
     });
     expect(escaping).toBeNull();
+  });
+
+  it("reports an unknown installed tree when a pnpm hoisted package link loses its target", async () => {
+    await withProject(async root => {
+      await project(root, { packageManager: "pnpm@12.4.2" });
+      const modules = join(root, "node_modules");
+      await writeFileAt(join(modules, ".modules.yaml"), JSON.stringify({
+        included: { dependencies: true, devDependencies: true, optionalDependencies: true },
+        nodeLinker: "isolated",
+        hoistPattern: ["*"],
+        publicHoistPattern: [],
+      }));
+      const store = join(modules, ".pnpm");
+      const hoisted = join(store, "node_modules", "@scope");
+      const target = join(store, "@scope+dep@1.0.0", "node_modules", "@scope", "dep");
+      await writeFileAt(join(target, "package.json"), JSON.stringify({ name: "@scope/dep", version: "1.0.0" }));
+      await mkdir(hoisted, { recursive: true });
+      await symlink(target, join(hoisted, "dep"), "junction");
+
+      const before = await readInstallGraphIdentity(root);
+      expect(before.installedTree).toMatch(/^sha256:/);
+      const moved = join(root, "temporarily-missing-package");
+      await rename(target, moved);
+      expect(await readInstallGraphIdentity(root)).toEqual({ ...before, installedTree: null });
+
+      await rename(moved, target);
+      expect(await readInstallGraphIdentity(root)).toEqual(before);
+    });
   });
 });
 

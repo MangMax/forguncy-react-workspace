@@ -89,14 +89,15 @@ ${QUICKSTART}
 
   fgc-cell plan   [--project <dir>] [--port <module>] [--overwrite <policy>]
                   [--restore | --restore-all] [--json]
-      Report what a sync would do. Without --port nothing is contacted; with --port
-      the project's extension listing and each target are read, and nothing is written.
+      Report what a sync would do. Without --port all checks run locally. With --port,
+      the project identity, save status, extension listing and targets are read-only.
       --restore/--restore-all plan the same overwrite a sync under those flags would perform.
 
   fgc-cell sync   --port <module> [--project <dir>] [--on-transport-failure <stop|continue>]
                   [--on-failed-run <stop|continue>] [--restore | --restore-all] [--json]
-      Write the compiled Cells through the supplied port. Explicit only: there is no
-      default designer and no auto-start. By default a target that diverged from the
+      Write the compiled Cells through the supplied port, save if needed, and generate
+      a page locator. The command requires an explicit port and never starts a designer.
+      By default a target that diverged from the
       repository declaration — edited code, or an edited declared binding — is REFUSED and
       reported field by field. --restore overwrites the declared bindings from the repository
       but preserves the eventHandlers command body; --restore-all additionally clears that body.
