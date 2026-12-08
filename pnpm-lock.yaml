@@ -187,6 +187,25 @@ importers:
         specifier: 1.7.0
         version: 1.7.0(@types/node@24.19.2)(@vitejs/devtools@0.8.3)(@vitest/ui@5.1.0)(happy-dom@21.0.4)(typescript@6.0.3)(yaml@2.9.1)
 
+  examples/visit-summary-mobile:
+    dependencies:
+      '@forguncy-react-workspace/runtime':
+        specifier: workspace:*
+        version: link:../../packages/runtime
+    devDependencies:
+      '@forguncy-react-workspace/cell-project':
+        specifier: workspace:*
+        version: link:../../packages/cell-project
+      '@forguncy-react-workspace/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      react:
+        specifier: 19.2.7
+        version: 19.2.7
+      react-dom:
+        specifier: 19.2.7
+        version: 19.2.7(react@19.2.7)
+
   examples/workspace-package:
     dependencies:
       '@app/session':

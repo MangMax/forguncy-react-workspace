@@ -175,6 +175,10 @@ const EXAMPLE_INVENTORY: Readonly<Record<string, ExampleEvidence>> = {
     rationale:
       "The Cell uses host React and the workspace runtime. Its Vite DevTools dependencies are only used by the local preview.",
   },
+  "visit-summary-mobile": {
+    kind: "none",
+    rationale: "The mobile Cell uses host React and the workspace runtime. The selected record is supplied by the page.",
+  },
   "workspace-package": {
     kind: "none",
     rationale:
