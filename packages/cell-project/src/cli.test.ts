@@ -101,6 +101,8 @@ describe("the CLI's argument grammar", () => {
     }
     for (const path of [
       "using-forguncy-react/SKILL.md",
+      "using-forguncy-react/references/designer-target-and-baseline.md",
+      "using-forguncy-react/references/permissions-and-delivery.md",
       "using-forguncy-react/references/runtime-acceptance.md",
       "using-forguncy-react/scripts/compare-cell-code.mjs",
     ]) {
