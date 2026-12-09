@@ -77,6 +77,10 @@ ${QUICKSTART}
   fgc-cell init [--project <dir>]
       Create App.tsx and forguncy.config.mjs in a new Cell project.
 
+  fgc-cell init-page-runtime --project <empty-dir>
+      Scaffold an optional multi-entry frontend extension and thin Cell adapters.
+      Run npm install and npm run build in the new directory. Local files only.
+
   fgc-cell restore-extension --library <id> --port <module> [--replace-version <installed-version>] [--project <dir>] [--json]
       Restore a repository-managed ZIP. Replacement requires the observed installed version.
 
@@ -138,6 +142,7 @@ const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version
 const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   "designer inspect": new Set(["endpoint", "expected-project", "timeout-ms", "json", "help"]),
   init: new Set(["project", "help"]),
+  "init-page-runtime": new Set(["project", "help"]),
   "restore-extension": new Set(["library", "replace-version", "port", "project", "json", "help"]),
   "record-static": new Set(["project", "asset", "json", "help"]),
   "plan-static": new Set(["project", "user-file", "json", "help"]),
@@ -457,6 +462,31 @@ async function runInit(options: ParsedArguments["options"]): Promise<number> {
   return 0;
 }
 
+async function initPageRuntime(options: ParsedArguments["options"]): Promise<number> {
+  if (typeof options.project !== "string") throw new UsageError("init-page-runtime requires --project <empty-dir>.");
+  const root = resolve(requireValueProject(options));
+  const resources = await specialistFiles();
+  const skill = "skills/forguncy-frontend-library/";
+  const prefix = skill + "assets/page-runtime-template/";
+  const files = Object.entries(resources).filter(([path]) => path.startsWith(prefix))
+    .map(([path, data]) => [path.slice(prefix.length), data] as const);
+  if (!files.length) throw new Error("Missing page runtime template.");
+  for (const script of ["validate_package.mjs", "pack_package.mjs"]) {
+    const data = resources[skill + "scripts/" + script];
+    if (!data) throw new Error("Missing " + script);
+    files.push(["tooling/" + script, data]);
+  }
+  await mkdir(root, { recursive: true });
+  if ((await readdir(root)).length) throw new UsageError("Choose an empty directory for the page runtime.");
+  for (const [path, data] of files) {
+    const file = resolve(root, path);
+    await mkdir(resolve(file, ".."), { recursive: true });
+    await writeFile(file, Buffer.from(data, "base64"), { flag: "wx" });
+  }
+  process.stdout.write("Edit page-runtime.json, then run npm install and npm run build in " + root + "\n");
+  return 0;
+}
+
 async function runInstallSkill(options: ParsedArguments["options"]): Promise<number> {
   if (Object.keys(options).some(name => name !== "project")) {
     throw new UsageError("install-skill accepts only --project <dir>.");
@@ -469,6 +499,7 @@ async function runInstallSkill(options: ParsedArguments["options"]): Promise<num
     "references/designer-target-and-baseline.md",
     "references/extension-assets.md",
     "references/permissions-and-delivery.md",
+    "references/page-load-performance.md",
     "references/runtime-acceptance.md",
     "references/static-assets.md",
     "scripts/compare-cell-code.mjs",
@@ -538,6 +569,9 @@ async function main(argv: readonly string[]): Promise<number> {
         return await runDesignerInspect(parsed.options);
       case "init":
         return await runInit(parsed.options);
+      case "init-page-runtime":
+        enforceCommandOptions(parsed.command, parsed.options);
+        return await initPageRuntime(parsed.options);
       case "record-static":
       case "plan-static":
       case "deploy-static": {

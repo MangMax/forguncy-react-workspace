@@ -1,0 +1,11 @@
+{
+  "id": "workbench-pages",
+  "name": "工作台页面",
+  "version": "0.1.0",
+  "globalName": "WorkbenchPages",
+  "description": "预编译的工作台内容与母版入口。",
+  "entries": {
+    "list": "./src/List.tsx",
+    "navigation": "./src/Navigation.tsx"
+  }
+}
