@@ -25,6 +25,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 - **制作、更新或排障前端扩展包 ZIP，或 `missing-extension` 需新建扩展** → `forguncy-frontend-library`。
 - **协作工程改名、签出失败或签入异常** → [协作工程的改名与签入](references/collaboration.md)。
 - **标准前端扩展 ZIP 登记、恢复与升级** → [项目扩展资产](references/extension-assets.md)。
+- **页面打开或切换慢、多个格位携带重复代码** → [测量点击到数据可见的耗时，判断是否预编译](references/page-load-performance.md)。
 - **共享字体、多文件预览器、独立 Worker 或 WASM** → [版本化静态资源](references/static-assets.md)。
 - **目标识别、固定指引版本、源码/设计器基线、工作树交接或改动前原页取证与组件复用** → [设计器目标与基线核对](references/designer-target-and-baseline.md)。
 - **页面权限回读、认证凭据边界或源码与脱敏证据交付核查** → [权限基线、认证边界与交付范围](references/permissions-and-delivery.md)。

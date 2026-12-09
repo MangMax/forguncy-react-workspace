@@ -90,6 +90,19 @@ async function cli(args: readonly string[], cwd: string): Promise<{ code: number
 }
 
 describe("the CLI's argument grammar", () => {
+  it("scaffolds an independent page runtime without overwriting an edited project", async () => {
+    const root = projectRoot("page-runtime");
+    const target = join(root, "runtime");
+    const args = ["init-page-runtime", "--project", target];
+    expect((await cli(args, root)).code).toBe(0);
+    expect(JSON.parse(readFileSync(join(target, "page-runtime.json"), "utf8")).entries).toEqual({
+      list: "./src/List.tsx", navigation: "./src/Navigation.tsx",
+    });
+    writeFileSync(join(target, "build.mjs"), "// local build");
+    expect((await cli(args, root)).code).not.toBe(0);
+    expect(readFileSync(join(target, "build.mjs"), "utf8")).toBe("// local build");
+  });
+
   it("installs the three project Skills and preserves locally edited resources", async () => {
     const root = projectRoot("skill-install");
     const args = ["install-skill", "--project", root];
@@ -103,6 +116,7 @@ describe("the CLI's argument grammar", () => {
       "using-forguncy-react/SKILL.md",
       "using-forguncy-react/references/designer-target-and-baseline.md",
       "using-forguncy-react/references/permissions-and-delivery.md",
+      "using-forguncy-react/references/page-load-performance.md",
       "using-forguncy-react/references/runtime-acceptance.md",
       "using-forguncy-react/scripts/compare-cell-code.mjs",
     ]) {

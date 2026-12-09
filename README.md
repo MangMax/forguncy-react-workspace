@@ -81,6 +81,8 @@ Windows 检出若报 `Filename too long`，优先选择短路径并在检出前�
 
 `install-skill` 将入口 `using-forguncy-react`、扩展打包 `forguncy-frontend-library` 和依赖选型 `forguncy-react-dependency-selection` 连同脚本和模板安装到项目的 `.agents/skills/`。独立项目的选型脚本使用项目中已安装的 `fgc-cell`。两个专项 Skill 的维护入口在库的 `.agents/skills/`。也可以使用 `pnpm exec fgc-cell install-skill --project ./my-project` 指定项目。
 
+生成站实测存在跨页重复编译时，可以用 `fgc-cell init-page-runtime --project ./page-runtime` 创建一个可选的共享页面运行包工程。它提供内容页和母版格两个示例、压缩构建、标准扩展 ZIP 校验和薄入口生成。[使用方法与对照测量](skills/using-forguncy-react/references/page-load-performance.md)
+
 维护者可以使用以下命令生成 tarball。输出为 `.fgc/release/fgc-cell-0.1.0-preview.2.tgz`，可传第二个参数指定输出目录。
 
 ```bash

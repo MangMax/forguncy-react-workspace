@@ -7,6 +7,8 @@ description: 活字格 ReactCellType 前端扩展包打包专家。把一个浏�
 
 ## 项目交付
 
+多个页面或母版格重复编译同一组 React 组件时，可用框架的 `fgc-cell init-page-runtime --project <空目录>` 生成多入口构建工程。运行生成工程的 `npm run build` 可得到已校验的标准 ZIP 和各格薄入口；触发条件、依赖范围和前后对照方法见 `using-forguncy-react/references/page-load-performance.md`。
+
 制作标准 ZIP 后，按 `using-forguncy-react` 的「项目扩展资产」登记来源、版本、摘要和消费单元格；已有工程扩展可登记为外部引用。若运行时还要按相对 URL 加载独立 Worker、WASM 或分块脚本，改走同一入口的「版本化静态资源」，将整组文件部署到 `UserFile/fgc-cell/assets/<id>/<version>/`。
 
 ## 触发与边界
