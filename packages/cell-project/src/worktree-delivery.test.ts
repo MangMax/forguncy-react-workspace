@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ForguncySyncPort, ReadCellSourceResult } from "@forguncy-react-workspace/mcp-sync";
 import { compileProject } from "./build.ts";
 import { formatProjectSyncPlan, planProjectAgainstPort } from "./plan.ts";
+import { releaseProject } from "./release.ts";
 import { syncProject } from "./sync.ts";
 
 const expectedProject = "C:\\Designer\\Copy\\Reference.fgcp";
@@ -57,7 +58,7 @@ function recordingPort(initial: { path?: string; dirty?: boolean; target?: ReadC
     })),
     setCells: vi.fn<ForguncySyncPort["setCells"]>(async ({ cells }) => {
       const props = cells[0]!.cellTypeProps;
-      state.target = { kind: "react-cell", code: props.code, frontendLibraries: props.frontendLibraries, bindingProps: {} };
+      state.target = { kind: "react-cell", code: props.code, frontendLibraries: props.frontendLibraries, bindingProps: cells[0]!.bindings ? bindings : {} };
       state.dirty = true;
     }),
     saveProject: vi.fn(async () => {
@@ -71,6 +72,44 @@ function recordingPort(initial: { path?: string; dirty?: boolean; target?: ReadC
 }
 
 describe("worktree-aware plan and sync", () => {
+  it("releases the reachable revision, even when the invoking checkout contains newer local edits", () => sourceProject(async root => {
+    const remoteDir = await mkdtemp(join(tmpdir(), "fgc-remote-"));
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd,
+      "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    try {
+      git(remoteDir, "init", "--bare");
+      git(root, "init", "-b", "main");
+      await writeFile(join(root, "package.json"), '{"name":"release-fixture","private":true,"version":"1.0.0"}');
+      await writeFile(join(root, "package-lock.json"), '{"name":"release-fixture","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"release-fixture","version":"1.0.0"}}}');
+      git(root, "add", ".");
+      git(root, "commit", "-m", "Release source");
+      const commit = git(root, "rev-parse", "HEAD");
+      git(root, "remote", "add", "origin", remoteDir);
+      git(root, "push", "origin", "main");
+      await writeFile(join(root, "mobile", "App.ts"), "this should not compile");
+      git(root, "commit", "-am", "Pending local source");
+      const { state, port } = recordingPort({ path: expectedProject });
+      const options = { root, remote: "origin", branch: "main", expectedProject, port, commit };
+      await expect(releaseProject({ ...options, commit: git(root, "rev-parse", "HEAD") })).rejects.toThrow("not reachable");
+      expect(port.setCells).not.toHaveBeenCalled();
+      const receipt = await releaseProject(options);
+      expect(receipt, JSON.stringify(receipt)).toMatchObject({ verified: true, source: { commit, branchHead: commit, packageManager: "npm" },
+        cells: [{ cellId: "mobile", verified: true, fingerprint: expect.any(String) }] });
+      expect(state.target.kind).toBe("react-cell");
+      port.generatePageAsync.mockImplementationOnce(async () => {
+        if (state.target.kind === "react-cell") state.target = { ...state.target, frontendLibraries: [{ libraryId: "wrong" }] };
+        return { pageName: "FlowMobile", pageUrl: "http://localhost/Forguncy/FlowMobile" };
+      });
+      await expect(releaseProject(options)).resolves.toMatchObject({ verified: false, cells: [{ verified: false }] });
+      state.path = otherProject;
+      await expect(releaseProject(options)).rejects.toThrow(/differs/);
+      expect(port.setCells).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(remoteDir, { recursive: true, force: true });
+    }
+  }, { legacy: true }), 90_000);
+
   it("reports the actual source branch and commit even when the designer path matches", () => sourceProject(async root => {
     function git(cwd: string, ...args: string[]) {
       return execFileSync("git", ["-C", cwd, "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...args], {

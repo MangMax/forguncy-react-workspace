@@ -48,7 +48,7 @@ import type { ExtensionLibraryListing, FrontendLibraryReference, NormalizedCellB
 
 /** Explicit project-level ZIP upload. Cell sync ports can omit this capability. */
 export interface ExtensionUploadPort {
-  uploadFrontendLibrary(request: { libraryId: string; packageFilePath: string; replaceVersion?: string }): Promise<{
+  uploadFrontendLibrary(request: { libraryId: string; packageFilePath: string; replaceVersion?: string }, guard?: DesignerProjectGuard): Promise<{
     requiresRegenerate: boolean;
     warnings: readonly string[];
   }>;

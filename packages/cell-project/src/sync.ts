@@ -48,6 +48,7 @@ import { requireCompiledCells } from "./compiled-cells.ts";
 import { designerEvidence, formatDesignerEvidence, observeSyncPort, readSyncedTarget, sourceEvidence, targetEvidence } from "./designer-evidence.ts";
 import type { DesignerEvidence } from "./designer-evidence.ts";
 import { builtDelivery, designerDelivery, formatDelivery } from "./cell-delivery.ts";
+import { sameDesignerProject } from "./designer-path.ts";
 import { planProjectAgainstPort } from "./plan.ts";
 
 /** One target's outcome, in the report's vocabulary. */
@@ -101,6 +102,7 @@ export interface ProjectSyncReport {
 
 export interface SyncProjectOptions {
   readonly userFile?: string;
+  readonly expectedProject?: string;
   readonly port: ForguncySyncPort;
   /** How to describe the port in the report — a designer URL, or "recording port". */
   readonly portDescription?: string;
@@ -225,7 +227,11 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
   const preflight = staticPreflight(build.project.root, cells.map(cell => cell.cellId), options.userFile, true);
   if (preflight.errors.length) throw new Error(preflight.errors.join("\n"));
   const assets = projectExtensionAssets(build.project.root);
-  const expected = registry.runtime.designerProjectPath;
+  const configured = registry.runtime.designerProjectPath;
+  if (configured && options.expectedProject && !sameDesignerProject(configured, options.expectedProject)) {
+    throw new Error("The requested designer differs from runtime.designerProjectPath.");
+  }
+  const expected = options.expectedProject ?? configured;
   const designer = await designerEvidence(expected, options.port);
   const source = sourceEvidence(build.project.root);
   const context = {

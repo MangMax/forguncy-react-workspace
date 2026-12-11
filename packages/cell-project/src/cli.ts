@@ -95,6 +95,12 @@ ${QUICKSTART}
   fgc-cell install-skill [--project <dir>]
       Install all three Forguncy Agent Skills in the project's .agents/skills directory.
 
+  fgc-cell release --branch <branch> --commit <full-sha> --expected-project <absolute path>
+                   --port <module> [--remote <name>] [--project <dir>] [--user-file <dir>] [--json]
+                   [--library <managed-id> --build-script <script> [--replace-version <old>]]
+      Fetch the branch (default remote: origin), install locked dependencies in a clean checkout,
+      and verify the selected library or declared Cells against designer read-back.
+
   fgc-cell build  [--project <dir>] [--out <dir>] [--json]
       Compile every declared Cell and write the artifacts + manifest under --out
       (default: .fgc/build). Makes no remote call.
@@ -132,7 +138,7 @@ interface ParsedArguments {
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
-const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "endpoint", "expected-project", "timeout-ms"]);
+const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "branch", "commit", "remote", "build-script", "endpoint", "expected-project", "timeout-ms"]);
 
 /**
  * The options each verb actually reads. An option another verb owns is refused rather than
@@ -149,6 +155,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   "deploy-static": new Set(["project", "asset", "user-file", "json", "help"]),
   build: new Set(["project", "out", "json", "help"]),
   plan: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "json", "help"]),
+  release: new Set(["project", "branch", "commit", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "help"]),
   sync: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
 };
 
@@ -591,6 +598,26 @@ async function main(argv: readonly string[]): Promise<number> {
         if (options.json) printJson({ command, staticAssets: rows });
         else process.stdout.write(rows.length ? rows.map(formatStaticAsset).join("\n") + "\n" : "No static assets declared.\n");
         return 0;
+      }
+      case "release": {
+        const { options } = parsed;
+        enforceCommandOptions("release", options);
+        const root = resolve(requireValueProject(options));
+        const branch = requireValue(options, "branch");
+        const commit = requireValue(options, "commit");
+        const expectedProject = requireValue(options, "expected-project");
+        const library = typeof options.library === "string" ? {
+          id: options.library, script: requireValue(options, "build-script"),
+          replaceVersion: typeof options["replace-version"] === "string" ? options["replace-version"] : undefined,
+        } : undefined;
+        if (!library && (options["build-script"] || options["replace-version"])) throw new UsageError("--build-script and --replace-version require --library.");
+        if (library && options["user-file"]) throw new UsageError("--user-file applies to Cell releases.");
+        const port = await loadPort(requireValue(options, "port"), root);
+        const { releaseProject } = await import("./release.ts");
+        const result = await releaseProject({ root, branch, commit, expectedProject, port, library,
+          remote: typeof options.remote === "string" ? options.remote : "origin", ...userFileOption(options) });
+        printJson({ command: "release", ...result });
+        return result.verified ? 0 : 1;
       }
       case "restore-extension": {
         enforceCommandOptions("restore-extension", parsed.options);
