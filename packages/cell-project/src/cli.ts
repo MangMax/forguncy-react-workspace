@@ -95,6 +95,10 @@ ${QUICKSTART}
   fgc-cell install-skill [--project <dir>]
       Install all three Forguncy Agent Skills in the project's .agents/skills directory.
 
+  fgc-cell deliver --branch <branch> --message <commit message> --source <repo-relative file> [--source <file> ...]
+                   --expected-project <absolute path> --port <module> [same project and artifact options as release]
+      Publish selected worktree files to the remote branch before verified release.
+
   fgc-cell release --branch <branch> --commit <full-sha> --expected-project <absolute path>
                    --port <module> [--remote <name>] [--project <dir>] [--user-file <dir>] [--json]
                    [--library <managed-id> --build-script <script> [--replace-version <old>]]
@@ -135,10 +139,11 @@ A --port module exports a ForguncySyncPort as its default export or as \`port\`.
 interface ParsedArguments {
   readonly command: string | undefined;
   readonly options: Readonly<Record<string, string | boolean>>;
+  readonly sources: readonly string[];
 }
 
 const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
-const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "branch", "commit", "remote", "build-script", "endpoint", "expected-project", "timeout-ms"]);
+const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "branch", "commit", "source", "message", "remote", "build-script", "endpoint", "expected-project", "timeout-ms"]);
 
 /**
  * The options each verb actually reads. An option another verb owns is refused rather than
@@ -155,6 +160,7 @@ const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   "deploy-static": new Set(["project", "asset", "user-file", "json", "help"]),
   build: new Set(["project", "out", "json", "help"]),
   plan: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "json", "help"]),
+  deliver: new Set(["project", "branch", "source", "message", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "help"]),
   release: new Set(["project", "branch", "commit", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "help"]),
   sync: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
 };
@@ -176,6 +182,7 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
     ? ["designer inspect", ...argv.slice(2)]
     : argv;
   const options: Record<string, string | boolean> = {};
+  const sources: string[] = [];
 
   for (let index = 0; index < rest.length; index += 1) {
     const token = rest[index];
@@ -208,9 +215,10 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
     }
     if (inline === undefined) index += 1;
     options[name] = value;
+    if (name === "source") sources.push(value);
   }
 
-  return { command, options };
+  return { command, options, sources };
 }
 
 /** Refuses options the command never reads, naming the ones it does. */
@@ -599,12 +607,12 @@ async function main(argv: readonly string[]): Promise<number> {
         else process.stdout.write(rows.length ? rows.map(formatStaticAsset).join("\n") + "\n" : "No static assets declared.\n");
         return 0;
       }
+      case "deliver":
       case "release": {
-        const { options } = parsed;
-        enforceCommandOptions("release", options);
+        const { options, command } = parsed;
+        enforceCommandOptions(command, options);
         const root = resolve(requireValueProject(options));
         const branch = requireValue(options, "branch");
-        const commit = requireValue(options, "commit");
         const expectedProject = requireValue(options, "expected-project");
         const library = typeof options.library === "string" ? {
           id: options.library, script: requireValue(options, "build-script"),
@@ -614,10 +622,25 @@ async function main(argv: readonly string[]): Promise<number> {
         if (library && options["user-file"]) throw new UsageError("--user-file applies to Cell releases.");
         const port = await loadPort(requireValue(options, "port"), root);
         const { releaseProject } = await import("./release.ts");
-        const result = await releaseProject({ root, branch, commit, expectedProject, port, library,
-          remote: typeof options.remote === "string" ? options.remote : "origin", ...userFileOption(options) });
-        printJson({ command: "release", ...result });
-        return result.verified ? 0 : 1;
+        const remote = typeof options.remote === "string" ? options.remote : "origin";
+        const releaseOptions = { root, branch, remote, expectedProject, port, library, ...userFileOption(options) };
+        if (command === "release") {
+          const result = await releaseProject({ ...releaseOptions, commit: requireValue(options, "commit") });
+          printJson({ command, ...result });
+          return result.verified ? 0 : 1;
+        }
+        const { designerPathIdentity } = await import("./designer-path.ts");
+        if (!designerPathIdentity(expectedProject)) throw new UsageError("Supply an absolute --expected-project path.");
+        const { deliverSource } = await import("./deliver-source.ts");
+        const delivery = await deliverSource({ root, remote, branch, files: parsed.sources, message: requireValue(options, "message") });
+        try {
+          const result = await releaseProject({ ...releaseOptions, commit: delivery.commit });
+          printJson({ command, delivery, ...result });
+          return result.verified ? 0 : 1;
+        } catch (error) {
+          printJson({ command, delivery, verified: false, error: error instanceof Error ? error.message : String(error) });
+          return 1;
+        }
       }
       case "restore-extension": {
         enforceCommandOptions("restore-extension", parsed.options);
