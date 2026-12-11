@@ -36,7 +36,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 
 ## 2. 识别起点、基线与连接
 
-接手既有工程或建立并行工作树时，先按[核对来源、工程与依赖](references/designer-target-and-baseline.md#核对来源工程与依赖)确认源码与设计器检出基线，再读该版本的项目 `AGENTS.md`、README 与 `package.json` 定位入口、目标页格与同类页面。检查 `forguncy.config.{ts,mts,mjs,js}` 时包含 `.fgc-cell/` 等项目目录，跳过依赖和构建产物；命中多个项目时按目标页格匹配，仍无法区分再询问。接手已有改动时保留既有修改，优先沿用项目声明的工具版本、命令与验收样本。
+接手已部署目标，先运行 [`fgc-cell inspect-deployment`](references/designer-target-and-baseline.md#接手已部署目标)，查看当前工作树和现场版本的关系。接手既有工程或建立并行工作树时，再按[核对来源、工程与依赖](references/designer-target-and-baseline.md#核对来源工程与依赖)确认源码与设计器检出基线，再读该版本的项目 `AGENTS.md`、README 与 `package.json` 定位入口、目标页格与同类页面。检查 `forguncy.config.{ts,mts,mjs,js}` 时包含 `.fgc-cell/` 等项目目录，跳过依赖和构建产物；命中多个项目时按目标页格匹配，仍无法区分再询问。接手已有改动时保留既有修改，优先沿用项目声明的工具版本、命令与验收样本。
 
 维护文档时保持职责清晰：通用流程与通用命令归本 Skill，项目专属路径、执行入口和样本归项目 `AGENTS.md`，README 说明安装和使用，历史验收归项目已有证据目录；避免把特定业务路径混入通用命令。
 

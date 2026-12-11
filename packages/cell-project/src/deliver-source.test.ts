@@ -98,21 +98,30 @@ it("delivers through the CLI, reports a pushed commit on Designer failure and ve
     const selections = ["cell/App.ts", "package.json", "package-lock.json", "forguncy.config.mjs"];
     const args = ["deliver", "--branch", "main", "--message", "Ship app", "--project", root,
       "--expected-project", target, "--port", "./port.mjs", ...selections.flatMap(file => ["--source", file])];
-    const writePort = (currentFilePath: string) => writeFile(join(root, "port.mjs"), `
-      let target = { kind: "blank" }, dirty = false;
+    const before = git(remote, "rev-parse", "main");
+    const writePort = (currentFilePath: string, failAfterPush = false) => writeFile(join(root, "port.mjs"), `
+      import { existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { execFileSync } from "node:child_process";
+      const installed = ${JSON.stringify(join(root, "installed.json"))};
+      let target = existsSync(installed) ? JSON.parse(readFileSync(installed, "utf8")) : { kind: "blank" }, dirty = false;
       export const port = {
         listFrontendLibraries: async () => [],
         readCellSource: async () => target,
-        getProjectSaveStatus: async () => ({ containsUnsavedChanges: dirty, currentFilePath: ${JSON.stringify(currentFilePath)} }),
-        setCells: async ({ cells }) => { dirty = true; target = { kind: "react-cell", ...cells[0].cellTypeProps, bindingProps: {} }; },
+        getProjectSaveStatus: async () => ({ containsUnsavedChanges: dirty, currentFilePath:
+          ${failAfterPush} && execFileSync("git", ["rev-parse", "main"], { cwd: ${JSON.stringify(remote)}, encoding:"utf8" }).trim() !== ${JSON.stringify(before)}
+            ? "Other.fgcp" : ${JSON.stringify(currentFilePath)} }),
+        setCells: async ({ cells }) => { dirty = true; target = { kind: "react-cell", ...cells[0].cellTypeProps, bindingProps: {} }; writeFileSync(installed, JSON.stringify(target)); },
         saveProject: async () => { dirty = false; return { saved: true }; },
         checkProjectErrors: async () => ({ errorCount: 0 }),
         generatePageAsync: async () => ({ pageName: "Business", pageUrl: "http://localhost/Business" })
       };
     `);
-    const cli = () => spawnSync(process.execPath, [fileURLToPath(new URL("./cli.ts", import.meta.url)), ...args],
+    const cli = (argv = args) => spawnSync(process.execPath, [fileURLToPath(new URL("./cli.ts", import.meta.url)), ...argv],
       { cwd: root, encoding: "utf8" });
     await writePort(join(root, "Other.fgcp"));
+    expect(cli().status).toBe(1);
+    expect(git(remote, "rev-parse", "main")).toBe(before);
+    await writePort(target, true);
     const failed = cli();
     expect(failed.status, failed.stderr).toBe(1);
     const commit = git(remote, "rev-parse", "main");
@@ -122,7 +131,48 @@ it("delivers through the CLI, reports a pushed commit on Designer failure and ve
     expect(success.status, success.stderr + success.stdout).toBe(0);
     expect(JSON.parse(success.stdout)).toMatchObject({ delivery: { commit, changed: [] }, source: { commit },
       verified: true, cells: [{ verified: true }] });
+    git(root, "fetch", "origin");
+    git(root, "branch", "also-contains-release", commit);
+    const inspectArgs = ["inspect-deployment", "--project", root, "--expected-project", target, "--port", "./port.mjs", "--json"];
+    const observed = cli(inspectArgs);
+    expect(observed.status, observed.stderr).toBe(1);
+    const inspection = JSON.parse(observed.stdout);
+    expect(inspection).toMatchObject({ allowed: false, candidate: before, targets: [{ status: "behind", deployed: { branch: "main", commit },
+      observedContainingRefs: expect.arrayContaining(["refs/heads/also-contains-release", "refs/remotes/origin/main"]) }] });
+    expect(inspection.targets[0].observedContainingRefs).not.toEqual(expect.arrayContaining([expect.stringContaining("/fgc-deployments/")]));
+    const newer = cli([...inspectArgs, "--commit", commit]);
+    expect(newer.status, newer.stderr + newer.stdout).toBe(0);
+    expect(JSON.parse(newer.stdout).targets[0].status).toBe("current");
+    const held = cli();
+    expect(held.status, held.stderr).toBe(1);
+    expect(JSON.parse(held.stdout)).toMatchObject({ verified: false, inspection: { targets: [{ status: "behind" }] } });
+    expect(git(remote, "rev-parse", "main")).toBe(commit);
   }), 90_000);
+
+it("inspects an installed undeclared library without writing to the Designer or inferring a source branch", () =>
+  fixture(async (root, remote) => {
+    const library = "legacy-library";
+    const folder = join(root, "FrontendLibraries", library);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "library.zip"), "legacy installation bytes");
+    await writeFile(join(root, "port.mjs"), `
+      const unexpected = () => { throw new Error("Inspect called an unexpected port method"); };
+      export const port = {
+        readCellSource: unexpected, setCells: unexpected, saveProject: unexpected, checkProjectErrors: unexpected, generatePageAsync: unexpected,
+        listFrontendLibraries: async () => [{ id: ${JSON.stringify(library)} }],
+        getProjectSaveStatus: async () => ({ containsUnsavedChanges: false, currentFilePath: ${JSON.stringify(root)} })
+      };
+    `);
+    const originalRefs = git(remote, "show-ref");
+    const result = spawnSync(process.execPath, [fileURLToPath(new URL("./cli.ts", import.meta.url)), "inspect-deployment",
+      "--project", root, "--expected-project", root, "--port", "./port.mjs", "--library", library, "--json"], { cwd: root, encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({ allowed: false, targets: [{
+      target: { kind: "library", libraryId: library }, status: "unknown", actual: expect.stringMatching(/^[a-f0-9]{64}$/),
+      deployed: null, observedContainingRefs: null,
+    }] });
+    expect(git(remote, "show-ref")).toBe(originalRefs);
+  }), 30_000);
 
 it("retries on top of another writer that lands between integration and push", () =>
   fixture(async (root, remote, peer) => {
