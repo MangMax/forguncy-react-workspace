@@ -59,7 +59,13 @@ git -C "<检出目录>" diff --cached --stat
 
 ### 从远端源码验证交付
 
-设计器保存、生成和模块签入分别作用于活字格工程。React 源码随 Git 提交交付。多人协作时，先让目标远端分支包含入口、共享源码、样式、构建配置及所用锁文件，再从该提交重建。开发工作树可以继续保留其他页面的编辑。
+设计器保存、生成和模块签入分别作用于活字格工程。工作树里的源码用 `deliver` 交付。每个 `--source` 指定一个相对 Git 仓库根目录的文件，包含本次涉及的入口、共享组件、样式和有改动的构建配置或锁文件。
+
+```sh
+pnpm --dir .fgc-cell exec fgc-cell deliver --project . --branch v12 --message "更新走访日期选择" --source .fgc-cell/src/VisitForm.tsx --source .fgc-cell/src/VisitForm.css --expected-project "<设计器工程绝对路径>" --port "<端口模块绝对路径>" --json
+```
+
+示例假设从业务仓库根目录调用项目固定的 CLI。交付前查看 `git status --short`，确认新增文件也列在命令里。命令将指定文件的改动合入远端目标分支，成功后执行下方的发布和回读。远端拒绝推送或发生合并冲突时，先解决分支问题再重试。若源码已入库、设计器阶段失败，可用返回的提交号执行 `release`。
 
 调试时沿用 `sync`。正式发布 Cell 时，从项目固定的 CLI 执行以下命令。把占位符换成业务仓库的实际值，`--commit` 填业务源码的完整提交号，`--expected-project` 填设计器实读的工程绝对路径，`--port` 指向已获授权的设计器连接模块。
 
