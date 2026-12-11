@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionLibraryListing } from "@forguncy-react-workspace/core";
 import { FORGUNCY_SYNC_PORT_METHODS } from "@forguncy-react-workspace/mcp-sync";
 import { restoreExtension } from "./restore-extension.ts";
+import { releaseLibrary } from "./release-library.ts";
 
 const bundle = Buffer.from("globalThis.Widget = {};");
 const libraryId = "widget";
@@ -91,6 +92,86 @@ function designer(initial?: ExtensionLibraryListing) {
   };
   return port;
 }
+
+describe("verified library release", () => {
+  function setup(initial?: ExtensionLibraryListing) {
+    const target = join(project, "designer");
+    const folder = join(target, "FrontendLibraries", libraryId);
+    mkdirSync(folder, { recursive: true });
+    const installed = join(folder, "library.zip");
+    const port = designer(initial);
+    const getStatus = port.getProjectSaveStatus;
+    const guarded = {
+      ...port,
+      async getProjectSaveStatus() {
+        return { ...await getStatus(), currentFilePath: target };
+      },
+      uploadFrontendLibrary: vi.fn(async (request: Parameters<typeof port.uploadFrontendLibrary>[0], guard?: { currentFilePath: string }) => {
+        expect(guard).toEqual({ currentFilePath: target, requireClean: true });
+        const result = await port.uploadFrontendLibrary(request);
+        writeFileSync(installed, readFileSync(request.packageFilePath));
+        return result;
+      }),
+    };
+    const options = {
+      root: project, expectedProject: target, libraryId, port: guarded,
+      async rebuild() {
+        const path = join(directory, declaration.zip);
+        expect(existsSync(path)).toBe(false);
+        writeFileSync(path, zip);
+      },
+    };
+    return { options, installed };
+  }
+
+  it("rebuilds a managed ZIP and checks the entire saved archive, including on a read-only retry", async () => {
+    const { options } = setup();
+    const expected = { verified: true, sha256: declaration.sha256, installedSha256: declaration.sha256 };
+    await expect(releaseLibrary(options)).resolves.toMatchObject({ ...expected, uploadAttempted: true });
+    await expect(releaseLibrary(options)).resolves.toMatchObject({ ...expected, uploadAttempted: false });
+    expect(options.port.uploadFrontendLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("cannot release a checked-in ZIP when the build script produces nothing", async () => {
+    const { options } = setup();
+    await expect(releaseLibrary({ ...options, rebuild: async () => {} })).resolves.toMatchObject({
+      verified: false, stage: "build", uploadAttempted: false,
+    });
+    expect(options.port.uploadFrontendLibrary).not.toHaveBeenCalled();
+  });
+
+  it("keeps a same-version byte mismatch visible even when all catalog metadata matches", async () => {
+    const { options, installed } = setup(listing);
+    writeFileSync(installed, "old archive");
+    await expect(releaseLibrary(options)).resolves.toMatchObject({
+      verified: false, stage: "readback", uploadAttempted: false, error: expect.stringMatching(/SHA-256/),
+    });
+    expect(options.port.uploadFrontendLibrary).not.toHaveBeenCalled();
+    expect(readFileSync(installed, "utf8")).toBe("old archive");
+  });
+
+  it.each(["2.0.0", "1.2.3", "1.2.3+other"])("prevents replacement of %s by 1.2.3", async replaceVersion => {
+    const { options } = setup({ ...listing, version: replaceVersion });
+    await expect(releaseLibrary({ ...options, replaceVersion })).resolves.toMatchObject({
+      verified: false, stage: "target", uploadAttempted: false,
+    });
+  });
+
+  it("reports an attempted write separately from confirmed installation after a failed save", async () => {
+    const { options } = setup({ ...listing, version: "1.2.3-alpha.1" });
+    options.port.saveProject.mockResolvedValueOnce({ saved: false });
+    await expect(releaseLibrary({ ...options, replaceVersion: "1.2.3-alpha.1" })).resolves.toMatchObject({
+      verified: false, uploadAttempted: true, error: expect.stringMatching(/confirm the save/),
+    });
+  });
+
+  it("refuses the wrong designer before writing", async () => {
+    const { options } = setup();
+    await expect(releaseLibrary({ ...options, expectedProject: project })).resolves.toMatchObject({
+      verified: false, stage: "target", uploadAttempted: false,
+    });
+  });
+});
 
 describe("restore-extension", () => {
   it("uploads frozen verified bytes, reads back, persists and can be repeated without another write", async () => {

@@ -31,7 +31,7 @@ const entryLimits = new Map([
   ["types.d.ts", 4 * MiB],
 ]);
 const deviceName = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
-const semver =
+export const exactExtensionVersion =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[a-zA-Z-][a-zA-Z\d-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][a-zA-Z\d-]*))*)?(?:\+[a-zA-Z\d-]+(?:\.[a-zA-Z\d-]+)*)?$/;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -149,7 +149,7 @@ function readAsset(directory: string, value: unknown, ids: Set<string>): Extensi
   if (!isExtensionLibraryId(libraryId)) {
     throw new Error(`invalid libraryId: ${libraryId}`);
   }
-  if (!semver.test(version))
+  if (!exactExtensionVersion.test(version))
     throw new Error(`version must be an exact semantic version: ${version}`);
   if (ids.has(libraryId.toLowerCase())) throw new Error(`duplicate libraryId: ${libraryId}`);
   ids.add(libraryId.toLowerCase());

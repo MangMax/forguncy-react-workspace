@@ -364,18 +364,18 @@ export function createDesignerSyncPort(options: DesignerSyncPortOptions): Forgun
   const { callTool } = options;
 
   return {
-    async uploadFrontendLibrary(request) {
+    async uploadFrontendLibrary(request, guard) {
       const response = await callTool(DESIGNER_EXECUTE_TOOL, {
         title: "restore project frontend library",
         permissionMode: "safeWriteAuto",
-        code: scriptFor({ request }, [
+        code: guardedScript([
           "if (request.replaceVersion !== undefined) {",
           "  const listed = await api.app.listFrontendLibraries({});",
           "  const current = (Array.isArray(listed) ? listed : listed.libraries).find(item => item.id === request.libraryId);",
           "  if (current?.version !== request.replaceVersion) throw new Error('Installed extension changed before replacement.');",
           "}",
           "return await api.app.uploadFrontendLibrary({ packageFilePath: request.packageFilePath, overwrite: request.replaceVersion !== undefined });",
-        ].join("\n")),
+        ].join("\n"), guard, { request }),
       });
       const result = valueOf(resultOf(response, "uploadFrontendLibrary"), "uploadFrontendLibrary");
       if (result.runtimeFileSynchronized !== true || typeof result.requiresRegenerate !== "boolean") {

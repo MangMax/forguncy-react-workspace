@@ -28,6 +28,7 @@ description: 活字格 ReactCellType（Forguncy React Cell）项目入口。用�
 - **页面打开或切换慢、多个格位携带重复代码** → [测量点击到数据可见的耗时，判断是否预编译](references/page-load-performance.md)。
 - **共享字体、多文件预览器、独立 Worker 或 WASM** → [版本化静态资源](references/static-assets.md)。
 - **目标识别、固定指引版本、源码/设计器基线、工作树交接或改动前原页取证与组件复用** → [设计器目标与基线核对](references/designer-target-and-baseline.md)。
+- **从协作仓库中的提交发布，并核对设计器实际收到的产物** → [从远端源码验证交付](references/designer-target-and-baseline.md#从远端源码验证交付)。
 - **页面权限回读、认证凭据边界或源码与脱敏证据交付核查** → [权限基线、认证边界与交付范围](references/permissions-and-delivery.md)。
 - **记录选择与分页多样本验收、生成页验证、旧编译器格位哈希、URL 直达或正反对照回归** → [运行时与生成页验收](references/runtime-acceptance.md)。
 

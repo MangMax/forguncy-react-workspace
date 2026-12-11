@@ -120,6 +120,8 @@ pnpm exec fgc-cell plan
 
 `build` 在 `.fgc/build/` 生成代码和清单。`plan` 离线列出计划写入的位置。示例中的 React 由宿主提供。
 
+正式交付时，`fgc-cell release` 从目标远端分支可取得的提交重新构建，核对设计器工程和实际写入的产物。日常调试仍可使用 `sync`。[命令与回读示例](skills/using-forguncy-react/references/designer-target-and-baseline.md#从远端源码验证交付)
+
 支持 `fgc-cell/runtime` 的版本中（`0.1.0-preview.4` 尚未提供），独立项目需要宿主能力时，使用项目内安装的 CLI 执行 `pnpm exec fgc-cell build`。Cell 通过 `import { runtimeFacade } from "fgc-cell/runtime"` 调用宿主，例如在组件内部读取 `runtimeFacade().permissionSnapshot()`。本地 CLI 和 runtime 由同一依赖版本提供。使用 `vp dev` 或依赖决策工具时参考下方源码仓库示例。真机同步需要授权端口。
 
 ### 仓库内的消费示例

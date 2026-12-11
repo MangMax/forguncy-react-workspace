@@ -57,6 +57,26 @@ git -C "<检出目录>" diff --cached --stat
 - 主检出中的未提交工作不会随 SHA 分发；若实现依赖其中的规范、组件或页面拆分，先由所有者确认可用快照。分支、项目规范或共享组件与预期不符时，先报告并确认基线再选实现。设计器检出在远端、无 Git 或不可读时，如实记录该项不可观察。
 - **跨工作树交接清单**（逐页格）：实际源路径、项目目录和入口文件、基线与交付提交、尚未提交的暂存/未暂存/未跟踪变更（须附获授权且可重建的快照或补丁，含新增文件）、构建工具提交或精确包版本、锁文件、从指定目录执行的重建命令，以及新产物与目标格回读摘要。接收方从交付源码重建；缺源、缺必要未提交内容或哈希不符时，即使浏览器能显示页面，该格仍标为未通过交付核验。
 
+### 从远端源码验证交付
+
+设计器保存、生成和模块签入分别作用于活字格工程。React 源码随 Git 提交交付。多人协作时，先让目标远端分支包含入口、共享源码、样式、构建配置及所用锁文件，再从该提交重建。开发工作树可以继续保留其他页面的编辑。
+
+调试时沿用 `sync`。正式发布 Cell 时，从项目固定的 CLI 执行以下命令。把占位符换成业务仓库的实际值，`--commit` 填业务源码的完整提交号，`--expected-project` 填设计器实读的工程绝对路径，`--port` 指向已获授权的设计器连接模块。
+
+```sh
+pnpm exec fgc-cell release --project "<源码项目目录>" --remote origin --branch "<交付分支>" --commit "<完整提交号>" --expected-project "<设计器工程绝对路径>" --port "<设计器端口模块绝对路径>" --json
+```
+
+同一项目发布自管扩展时，指定库 ID 和业务项目 `package.json` 中的重建脚本名。以下示例将已装的 `1.2.0` 升级到清单中的新版，首次安装时省略 `--replace-version`。
+
+```sh
+pnpm exec fgc-cell release --project . --branch main --commit "<完整提交号>" --expected-project "<设计器工程绝对路径>" --port ./port.mjs --library visit-chart --build-script build:visit-chart --replace-version 1.2.0 --json
+```
+
+按[项目扩展资产](extension-assets.md)提交 `managed` 资产清单、ZIP 和 SHA-256。CLI 从临时检出中移除声明的 ZIP，执行脚本重新打包。扩展回读要求 CLI 和设计器能访问同一个本机目录型协作工程；保存后读取该目录中的 `FrontendLibraries/<库 ID>/library.zip`，比较整个压缩包的 SHA-256。
+
+保留输出中的 `source.commit`、`source.branchHead` 和 `designerProject`。Cell 逐项查看 `cells[].verified` 与 `fingerprint`；扩展查看 `library.verified`、`sha256` 与 `installedSha256`。中断时用逐项结果或扩展的 `stage`、`uploadAttempted` 核实写入情况，重试前先回读。整体 `verified: true` 证明相应目标通过回读；生成页加载、业务交互和设计器协作签入分别验收。
+
 ### 连接计划、逐格扩展与同步保护
 
 - 源码在独立 Git 工作树时，将预期设计器文件路径写入 `runtime.designerProjectPath`（或在源码配置中读取项目已声明的环境变量）。相对路径以配置所在项目为基准，绝对路径按设计器端解释。
