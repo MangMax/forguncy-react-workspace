@@ -39,6 +39,7 @@ import type {
   SyncCellInput,
 } from "@forguncy-react-workspace/mcp-sync";
 
+import { cellFingerprint } from "./deployment-ledger.ts";
 import { cellLockOf } from "./project.ts";
 import type { ProjectBuild } from "./build.ts";
 import { staticPreflight } from "./static-preflight.ts";
@@ -57,6 +58,7 @@ export interface SyncedCellReport {
   readonly preSyncComparison: ReturnType<typeof targetEvidence>;
   readonly delivery: ReturnType<typeof builtDelivery> & ReturnType<typeof designerDelivery>;
   readonly readBack: {
+    readonly actualFingerprint?: string | null;
     readonly comparison: ReturnType<typeof targetEvidence>;
     readonly designerReferences: readonly string[] | null;
     readonly error: string | null;
@@ -306,6 +308,7 @@ export async function syncProject(build: ProjectBuild, options: SyncProjectOptio
       preSyncComparison: targetEvidence(observation.read, cell.artifact.code, bindings, target.pageName),
       delivery: { ...builtDelivery(build.project, cell.cellId, cell.artifact), ...designerDelivery(observation.read, observation.listings) },
       readBack: readBack === null ? null : {
+        actualFingerprint: readBack.read ? cellFingerprint(readBack.read) : null,
         comparison: targetEvidence(readBack.read, cell.artifact.code, bindings, target.pageName),
         designerReferences: designerDelivery(readBack.read, undefined).designerReferences,
         error: readBack.error,

@@ -95,15 +95,20 @@ ${QUICKSTART}
   fgc-cell install-skill [--project <dir>]
       Install all three Forguncy Agent Skills in the project's .agents/skills directory.
 
+  fgc-cell inspect-deployment --expected-project <absolute path> --port <module>
+                   [--remote <name>] [--commit <full-sha>] [--project <dir>] [--library <id>] [--json]
+      Inspect the live target and its recorded release against worktree HEAD or the selected commit.
+
   fgc-cell deliver --branch <branch> --message <commit message> --source <repo-relative file> [--source <file> ...]
                    --expected-project <absolute path> --port <module> [same project and artifact options as release]
       Publish selected worktree files to the remote branch before verified release.
 
   fgc-cell release --branch <branch> --commit <full-sha> --expected-project <absolute path>
                    --port <module> [--remote <name>] [--project <dir>] [--user-file <dir>] [--json]
-                   [--library <managed-id> --build-script <script> [--replace-version <old>]]
+                   [--library <managed-id> --build-script <script> [--replace-version <old>]] [--adopt-existing]
       Fetch the branch (default remote: origin), install locked dependencies in a clean checkout,
       and verify the selected library or declared Cells against designer read-back.
+      --adopt-existing records a matching rebuild for existing artifacts without modifying the Designer.
 
   fgc-cell build  [--project <dir>] [--out <dir>] [--json]
       Compile every declared Cell and write the artifacts + manifest under --out
@@ -142,7 +147,7 @@ interface ParsedArguments {
   readonly sources: readonly string[];
 }
 
-const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "help"]);
+const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "adopt-existing", "help"]);
 const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "branch", "commit", "source", "message", "remote", "build-script", "endpoint", "expected-project", "timeout-ms"]);
 
 /**
@@ -161,7 +166,8 @@ const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
   build: new Set(["project", "out", "json", "help"]),
   plan: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "json", "help"]),
   deliver: new Set(["project", "branch", "source", "message", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "help"]),
-  release: new Set(["project", "branch", "commit", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "help"]),
+  release: new Set(["project", "branch", "commit", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "adopt-existing", "help"]),
+  "inspect-deployment": new Set(["project", "commit", "remote", "library", "expected-project", "port", "json", "help"]),
   sync: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
 };
 
@@ -607,12 +613,30 @@ async function main(argv: readonly string[]): Promise<number> {
         else process.stdout.write(rows.length ? rows.map(formatStaticAsset).join("\n") + "\n" : "No static assets declared.\n");
         return 0;
       }
+      case "inspect-deployment": {
+        const { command, options } = parsed;
+        enforceCommandOptions(command, options);
+        const root = resolve(requireValueProject(options));
+        const expectedProject = requireValue(options, "expected-project");
+        const port = await loadPort(requireValue(options, "port"), root);
+        const { inspectDeployment, formatDeploymentInspection } = await import("./inspect-deployment.ts");
+        const report = await inspectDeployment({ root, expectedProject, port,
+          remote: typeof options.remote === "string" ? options.remote : "origin",
+          commit: typeof options.commit === "string" ? options.commit : undefined,
+          library: typeof options.library === "string" ? options.library : undefined });
+        if (options.json) printJson({ command, ...report });
+        else process.stdout.write(formatDeploymentInspection(report) + "\n");
+        return report.allowed ? 0 : 1;
+      }
       case "deliver":
       case "release": {
         const { options, command } = parsed;
         enforceCommandOptions(command, options);
         const root = resolve(requireValueProject(options));
         const branch = requireValue(options, "branch");
+        if (/^(?:fgc-deployments|fgc-deployment-locks)(?:\/|$)/.test(branch)) {
+          throw new UsageError("Select a source branch outside the reserved deployment ledger namespaces.");
+        }
         const expectedProject = requireValue(options, "expected-project");
         const library = typeof options.library === "string" ? {
           id: options.library, script: requireValue(options, "build-script"),
@@ -625,16 +649,21 @@ async function main(argv: readonly string[]): Promise<number> {
         const remote = typeof options.remote === "string" ? options.remote : "origin";
         const releaseOptions = { root, branch, remote, expectedProject, port, library, ...userFileOption(options) };
         if (command === "release") {
-          const result = await releaseProject({ ...releaseOptions, commit: requireValue(options, "commit") });
+          const result = await releaseProject({ ...releaseOptions, commit: requireValue(options, "commit"), adoptExisting: options["adopt-existing"] === true });
           printJson({ command, ...result });
           return result.verified ? 0 : 1;
         }
-        const { designerPathIdentity } = await import("./designer-path.ts");
         if (!designerPathIdentity(expectedProject)) throw new UsageError("Supply an absolute --expected-project path.");
         const { deliverSource } = await import("./deliver-source.ts");
+        const { inspectDeployment } = await import("./inspect-deployment.ts");
+        const inspection = await inspectDeployment({ root, remote, expectedProject, port, library: library?.id });
+        if (!inspection.allowed) {
+          printJson({ command, inspection, verified: false });
+          return 1;
+        }
         const delivery = await deliverSource({ root, remote, branch, files: parsed.sources, message: requireValue(options, "message") });
         try {
-          const result = await releaseProject({ ...releaseOptions, commit: delivery.commit });
+          const result = await releaseProject({ ...releaseOptions, commit: delivery.commit, authorCommit: inspection.candidate });
           printJson({ command, delivery, ...result });
           return result.verified ? 0 : 1;
         } catch (error) {

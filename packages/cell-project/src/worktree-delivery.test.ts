@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ForguncySyncPort, ReadCellSourceResult } from "@forguncy-react-workspace/mcp-sync";
+import { inspectTarget, withDeploymentLock } from "./deployment-ledger.ts";
 import { compileProject } from "./build.ts";
 import { formatProjectSyncPlan, planProjectAgainstPort } from "./plan.ts";
 import { releaseProject } from "./release.ts";
@@ -109,6 +110,63 @@ describe("worktree-aware plan and sync", () => {
       await rm(remoteDir, { recursive: true, force: true });
     }
   }, { legacy: true }), 90_000);
+
+  it("holds a live destination across independent clients and recovers only from an identical rebuilt descendant", () => sourceProject(async root => {
+    const remote = await mkdtemp(join(tmpdir(), "fgc-ledger-remote-"));
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+      "-c", "commit.gpgsign=false", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    try {
+      git("init", "--bare", remote);
+      git("init", "-b", "main");
+      await writeFile(join(root, "package.json"), '{"name":"fixture","version":"1.0.0"}');
+      await writeFile(join(root, "package-lock.json"), '{"name":"fixture","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"fixture","version":"1.0.0"}}}');
+      git("add", ".");
+      git("commit", "-m", "Initial");
+      git("remote", "add", "origin", remote);
+      git("push", "origin", "main");
+      const first = git("rev-parse", "HEAD");
+      const { port, state } = recordingPort({ path: expectedProject });
+      const options = { root, remote: "origin", branch: "main", expectedProject, port, commit: first };
+      const target = { kind: "cell", pageName: "FlowMobile", cell: "B4" } as const;
+      const observe = (candidate: string) => inspectTarget({ ...options, target, candidate });
+      await withDeploymentLock(options, root, first, async () => {
+        expect((await observe(first)).status).toBe("busy");
+        await expect(withDeploymentLock(options, root, first, async () => { throw new Error("Second writer entered"); })).rejects.toThrow(/git push failed/);
+      });
+      await syncProject(await compileProject({ root, write: false }), { expectedProject, port });
+      const old = state.target;
+      expect((await observe(first)).status).toBe("unknown");
+      await expect(releaseProject(options)).rejects.toThrow(/unknown/);
+      const writes = port.setCells.mock.calls.length;
+      await expect(releaseProject({ ...options, adoptExisting: true })).resolves.toMatchObject({ verified: true,
+        cells: [{deployment: { commit: first, evidence: "matched-rebuild" }}] });
+      expect(port.setCells.mock.calls.length).toBe(writes);
+      const priorSaves = port.saveProject.mock.calls.length;
+
+      await writeFile(join(root, "desktop-shared", "label.ts"), 'export const label = "changed";\n');
+      git("commit", "-am", "New implementation");
+      git("push", "origin", "main");
+      const second = git("rev-parse", "HEAD");
+      state.target = { kind: "blank" };
+      await syncProject(await compileProject({ root, write: false }), { expectedProject, port });
+      expect(port.saveProject.mock.calls.length).toBe(priorSaves + 1);
+      expect((await observe(second)).status).toBe("drift");
+      await expect(releaseProject({ ...options, commit: second })).rejects.toThrow(/drift/);
+      await expect(releaseProject({ ...options, adoptExisting: true })).rejects.toThrow(/identical rebuilt/);
+      await expect(releaseProject({ ...options, commit: second, adoptExisting: true })).resolves.toMatchObject({ verified: true,
+        cells: [{deployment: { commit: second, evidence: "matched-rebuild" }}] });
+      expect(port.saveProject.mock.calls.length).toBe(priorSaves + 1);
+      await expect(releaseProject({ ...options, commit: second, authorCommit: first })).rejects.toThrow(/Author worktree is behind/);
+      state.target = old;
+      await expect(releaseProject({ ...options, adoptExisting: true })).rejects.toThrow(/drift/);
+      expect(port.setCells.mock.calls.length).toBe(writes + 1);
+      git("push", "origin", second + ":refs/heads/temporary-source");
+      git("push", "origin", "--delete", "temporary-source");
+      expect(git("--git-dir=" + remote, "for-each-ref", "--contains", second, "--format=%(refname)", "refs/heads/fgc-deployments")).toMatch(/refs\/heads\/fgc-deployments\//);
+    } finally {
+      await rm(remote, { recursive: true, force: true });
+    }
+  }, { legacy: true }), 150_000);
 
   it("reports the actual source branch and commit even when the designer path matches", () => sourceProject(async root => {
     function git(cwd: string, ...args: string[]) {
