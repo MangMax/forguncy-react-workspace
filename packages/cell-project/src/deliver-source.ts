@@ -19,6 +19,9 @@ export interface DeliverSourceOptions {
 export async function deliverSource({ root, remote, branch, message, files }: DeliverSourceOptions) {
   if (!message.trim() || !files.length) throw new Error("Supply a commit message and at least one --source file.");
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(remote)) throw new Error("Supply a configured Git remote name.");
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"]) {
+    if (process.env[key]) throw new Error(`Run deliver from the project worktree without the Git environment override ${key}.`);
+  }
   const paths = [...new Set(files.map(file => process.platform === "win32" ? file.replaceAll("\\", "/") : file))];
   for (const file of paths) {
     if (win32.isAbsolute(file) || /^[a-z]:/i.test(file) || file.split("/").some(part =>
@@ -45,6 +48,9 @@ export async function deliverSource({ root, remote, branch, message, files }: De
     await git(repo, ["fetch", "--no-tags", "--no-write-fetch-head", remote, ref + ":" + deliveryRef]);
     const remoteHead = (await git(repo, ["rev-parse", deliveryRef])).trim();
     const base = (await git(repo, ["merge-base", "HEAD", remoteHead])).trim();
+    if (await git(repo, ["ls-files", "--unmerged", "-z", "--", ...paths])) {
+      throw new Error("Resolve index conflicts in the selected files before delivery.");
+    }
     const sparse = (await git(repo, ["ls-files", "-v", "-z", "--", ...paths])).split("\0");
     if (sparse.some(entry => entry.startsWith("S ") || entry.startsWith("s "))) throw new Error("A selected file is outside the sparse checkout.");
     for (const path of paths) {
