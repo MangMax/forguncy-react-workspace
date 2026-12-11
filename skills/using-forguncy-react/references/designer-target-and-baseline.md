@@ -65,7 +65,7 @@ git -C "<检出目录>" diff --cached --stat
 pnpm --dir .fgc-cell exec fgc-cell inspect-deployment --expected-project "<设计器工程绝对路径>" --port ./port.mjs --json
 ```
 
-默认检查配置中的全部 Cell。检查某个前端库时追加 `--library <库 ID>`，即使旧版本安装时没有登记该资产，也可回读。默认比较当前工作树 HEAD；可用 `--commit <完整 SHA>` 检查本地已有提交。尚未提交的代码变化不在 Git 祖先关系中。
+默认检查配置中的全部 Cell。检查某个前端库时追加 `--library <库 ID>`，即使旧版本安装时没有登记该资产，也可回读。默认比较当前工作树 HEAD；可用 `--commit <完整 SHA>` 检查本地已有提交。尚未提交的代码变化不在 Git 祖先关系中。记录按 Git 远端、设计器工程的规范化绝对路径及页格或库 ID 区分。迁移工程路径后，要为新位置重新核对基线。
 
 - `deployed.branch`、`deployed.commit` 给出已登记的来源。`verified-release` 表示经正式交付验证，`matched-rebuild` 表示后来找到能精确重建现场的基线。后者不能证明最初的发布人或发布分支。`observedContainingRefs` 单列当前本地分支、缓存远端跟踪分支中包含该提交的引用，远端可能已有变化。
 - `current`、`ahead`、`empty` 可继续；`behind`、`diverged` 需要从记录的提交合入已发布修改。`drift` 表示实际目标与已登记指纹不同，应先查明现场改动。`busy` 表示另一次正式交付占用目标工程。
