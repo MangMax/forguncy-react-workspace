@@ -177,6 +177,40 @@ describe("artifact file names cannot collide across Cells", () => {
 });
 
 describe("a removed or rejected Cell leaves no artifact behind", () => {
+  it("checks the whole manifest and stale file identity before writing any outputs", async () => {
+    const root = scratchProject("stale-identity", [["other", "App.ts"]]);
+    const { outDir, manifestPath } = await buildProject({ root });
+    const original = readFileSync(manifestPath!, "utf8");
+    const manifest = JSON.parse(original);
+    const [cell] = manifest.cells;
+    const second = { ...cell, target: { pageName: "Page", cell: "A2", locatorKey: "Page#A2" } };
+    const file = join(outDir!, "other.js");
+    const source = readFileSync(file, "utf8");
+    const config = join(root, "forguncy.config.ts");
+    writeFileSync(config, readFileSync(config, "utf8").replace('"other"', '"next"'));
+    for (const [label, cells] of Object.entries({
+      duplicate: [cell, second],
+      collision: [cell, { ...second, cellId: "OTHER", artifact: { ...cell.artifact, file: "OTHER.js" } }],
+      duplicateTarget: [cell, { ...cell, cellId: "third", artifact: { ...cell.artifact, file: "third.js" } }],
+      target: [{ ...cell, target: undefined }],
+      fingerprint: [{ ...cell, artifact: { ...cell.artifact, fingerprint: undefined } }],
+      replaced: [cell],
+    })) {
+      const before = label === "replaced" ? "!" + source.slice(1) : source;
+      const text = JSON.stringify({ ...manifest, cells });
+      writeFileSync(file, before);
+      writeFileSync(manifestPath!, text);
+      await expect(buildProject({ root }), label).rejects.toThrow(/manifest|artifact/i);
+      expect(readFileSync(file, "utf8")).toBe(before);
+      expect(readFileSync(manifestPath!, "utf8")).toBe(text);
+      expect(existsSync(join(outDir!, "next.js"))).toBe(false);
+    }
+    writeFileSync(manifestPath!, original);
+    rmSync(file);
+    await buildProject({ root });
+    expect(existsSync(join(outDir!, "next.js"))).toBe(true);
+  });
+
   it.each([
     ["other-tool", 2, "other"],
     ["@forguncy-react-workspace/cell-project", 1, "other"],

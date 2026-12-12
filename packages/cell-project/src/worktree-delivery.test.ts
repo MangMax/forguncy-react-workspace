@@ -82,10 +82,12 @@ describe("worktree-aware plan and sync", () => {
     git("remote", "add", "origin", root);
     await writeFile(join(nested, "forguncy.config.mjs"), 'import cell from "./target.mjs"; export default {cells:{app:{entry:"./App.ts",target:{pageName:"Page",cell}}}};');
     const file = join(nested, "target.mjs");
-    await writeFile(file, 'export default "A1";');
+    await writeFile(join(nested, "target.txt"), "A1");
+    await writeFile(file, 'import { readFileSync } from "node:fs"; export default readFileSync("./target.txt", "utf8");');
     git("add", ".");
     git("commit", "-m", "Commit A1");
     const commit = git("rev-parse", "HEAD");
+    await writeFile(join(nested, "target.txt"), "B9");
     await writeFile(file, 'export default "B9";');
     git("add", ".");
     const index = git("write-tree");
