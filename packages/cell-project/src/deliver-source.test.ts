@@ -39,6 +39,21 @@ async function fixture(run: (root: string, remote: string, peer: string) => Prom
 
 const options = { remote: "origin", branch: "main", message: "Deliver mobile Cell" };
 
+it("refuses divergent or multiple push destinations before writing either branch", () =>
+  fixture(async (root, remote, peer) => {
+    const other = join(peer, "other.git");
+    git(peer, "clone", "--bare", remote, other);
+    const before = git(remote, "show-ref");
+    await writeFile(join(root, "cell/App.ts"), "pending");
+    git(root, "remote", "set-url", "--push", "origin", other);
+    for (const multiple of [false, true]) {
+      if (multiple) git(root, "remote", "set-url", "--add", "--push", "origin", remote);
+      await expect(deliverSource({ ...options, root, files: ["cell/App.ts"] })).rejects.toThrow(/destination/);
+      expect(git(remote, "show-ref")).toBe(before);
+      expect(git(other, "show-ref")).toBe(before);
+    }
+  }), 30_000);
+
 it("pushes only named committed and uncommitted file contents onto the latest remote tree; retries reuse the commit", () =>
   fixture(async (root, remote, peer) => {
     git(root, "switch", "-c", "author");

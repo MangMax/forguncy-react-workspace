@@ -236,35 +236,37 @@ function assertUniqueArtifactFileNames(cellIds: readonly string[]): void {
   }
 }
 
-/**
- * The `.js` file names a previous build's manifest recorded, for stale-artifact cleanup.
- *
- * Only names a *previous manifest* claims are ever removed — never a sweep of `*.js` in the
- * output directory, because nothing says that directory is exclusively the build's: a caller may
- * point `--out` somewhere shared. A manifest that is absent, malformed or older than v2 simply
- * yields no candidates, so a corrupt manifest cannot turn cleanup destructive and an unreadable
- * one cannot block the build.
- */
+const MANIFEST_GENERATOR = "@forguncy-react-workspace/cell-project";
+const MANIFEST_VERSION = 2;
+
+// A shared --out may already contain another tool's manifest. Validate before any writes.
 async function previouslyManagedArtifacts(outDir: string): Promise<readonly string[]> {
+  const path = join(outDir, BUILD_MANIFEST_FILE_NAME);
   let text: string;
   try {
-    text = await readFile(join(outDir, BUILD_MANIFEST_FILE_NAME), "utf8");
-  } catch {
-    return [];
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
   }
+  const invalid = new Error("Cannot verify existing manifest at " + path + ". Select a separate --out directory.");
+  let parsed;
   try {
-    const parsed = JSON.parse(text) as {
-      cells?: readonly { artifact?: { file?: unknown } | null }[];
-    };
-    if (!Array.isArray(parsed.cells)) {
-      return [];
-    }
-    return parsed.cells
-      .map(cell => cell.artifact?.file)
-      .filter((file): file is string => typeof file === "string" && /^[^\\/]+\.js$/.test(file));
+    parsed = JSON.parse(text);
   } catch {
-    return [];
+    throw invalid;
   }
+  if (parsed?.generator !== MANIFEST_GENERATOR || parsed.schemaVersion !== MANIFEST_VERSION || !Array.isArray(parsed.cells)) {
+    throw invalid;
+  }
+  const files: string[] = [];
+  for (const cell of parsed.cells) {
+    if (typeof cell?.cellId !== "string" || !cell.cellId.trim()) throw invalid;
+    if (cell.status === "rejected" && cell.artifact === null) continue;
+    if (cell.status !== "compiled" || cell.artifact?.file !== artifactFileName(cell.cellId)) throw invalid;
+    files.push(cell.artifact.file);
+  }
+  return files;
 }
 
 /** The compiler's inlined-resource ledger, reduced to the manifest's shape. */
@@ -416,8 +418,8 @@ function serializeManifest(report: ProjectBuildReport): string {
     // Bumped to 2 for #178: a v1 reader sees a version it does not understand rather than
     // silently dropping the `bindings` half of each Cell — the presence of which is exactly
     // what a consumer reconciling the manifest against the config cannot afford to lose.
-    schemaVersion: 2,
-    generator: "@forguncy-react-workspace/cell-project",
+    schemaVersion: MANIFEST_VERSION,
+    generator: MANIFEST_GENERATOR,
     cells: report.cells.map(cell => ({
       cellId: cell.cellId,
       target: cell.target,

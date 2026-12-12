@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import { promisify } from "node:util";
 
+import { verifyPushDestination } from "./deployment-ledger.ts";
+
 const execute = promisify(execFile);
 
 export interface DeliverSourceOptions {
@@ -38,7 +40,7 @@ export async function deliverSource({ root, remote, branch, message, files }: De
   const repo = (await git(root, ["rev-parse", "--show-toplevel"])).trimEnd();
   const ref = "refs/heads/" + branch;
   await git(repo, ["check-ref-format", ref]);
-  await git(repo, ["remote", "get-url", remote]);
+  const repository = verifyPushDestination({ root: repo, remote });
   const deliveryRef = "refs/fgc-delivery/" + randomUUID();
   const temp = await mkdtemp(join(tmpdir(), "fgc-deliver-"));
   const index = join(temp, "index");
@@ -82,6 +84,9 @@ export async function deliverSource({ root, remote, branch, message, files }: De
       throw new Error("A commit hook changed the selected source. Review its changes in the authoring worktree before retrying.");
     }
     const commit = (await git(checkout, ["rev-parse", "HEAD"])).trim();
+    if (verifyPushDestination({ root: checkout, remote }) !== repository) {
+      throw new Error("Git destination changed during source delivery.");
+    }
     try {
       await git(checkout, ["push", "--no-follow-tags", remote, commit + ":" + ref]);
     } catch (cause) {

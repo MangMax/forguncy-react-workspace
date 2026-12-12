@@ -138,12 +138,17 @@ function swap(options: LedgerOptions, ref: string, previous: string, next: strin
   git(options.root, ["push", "--no-follow-tags", "--force-with-lease=" + ref + ":" + previous,
     options.remote, next + ":" + ref]);
 }
-export async function withDeploymentLock<T>(options: LedgerOptions, candidateCheckout: string, commit: string, run: (lock: string) => Promise<T>) {
+export function verifyPushDestination(options: Pick<LedgerOptions, "root" | "remote">) {
   const repository = repositoryIdentity(options.root, options.remote);
   const pushUrls = git(options.root, ["remote", "get-url", "--push", "--all", options.remote]).output.split(/\r?\n/);
   if (pushUrls.length !== 1 || canonicalRepository(options.root, pushUrls[0]) !== repository) {
     throw new Error("Deployment requires a single matching Git fetch and push destination.");
   }
+  return repository;
+}
+
+export async function withDeploymentLock<T>(options: LedgerOptions, candidateCheckout: string, commit: string, run: (lock: string) => Promise<T>) {
+  verifyPushDestination(options);
   // The invoking repo can lack an exact remote commit that the clean build checkout just fetched.
   if (git(options.root, ["cat-file", "-e", commit], undefined, [0, 1, 128]).status !== 0) {
     const top = git(candidateCheckout, ["rev-parse", "--show-toplevel"]).output;

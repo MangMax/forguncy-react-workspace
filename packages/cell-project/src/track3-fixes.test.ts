@@ -22,7 +22,7 @@
  * (AGENTS.md rules 6–7).
  */
 
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -177,6 +177,23 @@ describe("artifact file names cannot collide across Cells", () => {
 });
 
 describe("a removed or rejected Cell leaves no artifact behind", () => {
+  it.each([
+    ["other-tool", 2, "other"],
+    ["@forguncy-react-workspace/cell-project", 1, "other"],
+    ["@forguncy-react-workspace/cell-project", 2, "different"],
+  ])("preserves shared output for %s v%i and Cell %s", async (generator, schemaVersion, cellId) => {
+    const root = scratchProject("shared", [["plain", "App.ts"]]);
+    const outDir = join(root, "out");
+    mkdirSync(outDir);
+    const manifest = JSON.stringify({ generator, schemaVersion, cells: [{ cellId, status: "compiled", artifact: { file: "other.js" } }] });
+    writeFileSync(join(outDir, "manifest.json"), manifest);
+    writeFileSync(join(outDir, "other.js"), "foreign");
+    await expect(buildProject({ root, outDir })).rejects.toThrow(/manifest/);
+    expect(readFileSync(join(outDir, "other.js"), "utf8")).toBe("foreign");
+    expect(readFileSync(join(outDir, "manifest.json"), "utf8")).toBe(manifest);
+    expect(existsSync(join(outDir, "plain.js"))).toBe(false);
+  });
+
   it("removes the previous build's artifact for a Cell the config no longer declares, and keeps foreign files", async () => {
     const root = scratchProject("stale-artifact", [
       ["kept", "cells/kept/src/App.ts"],

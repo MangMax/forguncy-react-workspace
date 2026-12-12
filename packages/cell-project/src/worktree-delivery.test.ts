@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ForguncySyncPort, ReadCellSourceResult } from "@forguncy-react-workspace/mcp-sync";
+import { inspectDeployment } from "./inspect-deployment.ts";
 import { inspectTarget, withDeploymentLock } from "./deployment-ledger.ts";
 import { compileProject } from "./build.ts";
 import { formatProjectSyncPlan, planProjectAgainstPort } from "./plan.ts";
@@ -73,6 +74,34 @@ function recordingPort(initial: { path?: string; dirty?: boolean; target?: ReadC
 }
 
 describe("worktree-aware plan and sync", () => {
+  it("reads the committed nested config and its imports without touching the author index", () => sourceProject(async root => {
+    const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+      "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+    const nested = join(root, "mobile");
+    git("init", "-b", "main");
+    git("remote", "add", "origin", root);
+    await writeFile(join(nested, "forguncy.config.mjs"), 'import cell from "./target.mjs"; export default {cells:{app:{entry:"./App.ts",target:{pageName:"Page",cell}}}};');
+    const file = join(nested, "target.mjs");
+    await writeFile(file, 'export default "A1";');
+    git("add", ".");
+    git("commit", "-m", "Commit A1");
+    const commit = git("rev-parse", "HEAD");
+    await writeFile(file, 'export default "B9";');
+    git("add", ".");
+    const index = git("write-tree");
+    const { port } = recordingPort({ path: expectedProject });
+    const request = { root: nested, expectedProject, remote: "origin", port };
+    expect(await inspectDeployment({ ...request, commit })).toMatchObject({
+      configurationSource: "commit", targets: [{ target: { cell: "A1" } }],
+    });
+    expect(await inspectDeployment(request)).toMatchObject({
+      configurationSource: "worktree", targets: [{ target: { cell: "B9" } }],
+    });
+    expect(git("write-tree")).toBe(index);
+    expect(git("rev-parse", "HEAD")).toBe(commit);
+    expect(git("diff")).toBe("");
+  }), 30_000);
+
   it("releases the reachable revision, even when the invoking checkout contains newer local edits", () => sourceProject(async root => {
     const remoteDir = await mkdtemp(join(tmpdir(), "fgc-remote-"));
     const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd,
