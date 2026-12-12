@@ -490,7 +490,7 @@ export function auditWorkspaceSource(input: WorkspaceSourceAuditInput): Workspac
     };
   }
 
-  const { index, diagnostics: graphDiagnostics } = indexWorkspaceGraph(input.workspace);
+  const { index, diagnostics: graphDiagnostics } = "index" in input.workspace ? input.workspace : indexWorkspaceGraph(input.workspace);
   const diagnostics: WorkspaceSourceDiagnostic[] = [...graphDiagnostics];
   const decisions = input.dependencies;
 
@@ -519,6 +519,19 @@ export function auditWorkspaceSource(input: WorkspaceSourceAuditInput): Workspac
     ...(closure === undefined ? {} : { closure }),
     delegations: delegation.delegations,
     diagnostics: orderWorkspaceSourceDiagnostics(diagnostics),
+  };
+}
+
+/** Only the bundler's external imports become known after preflight. */
+export function completeWorkspaceAudit(
+  preflight: WorkspaceSourceAudit,
+  index: WorkspaceGraphIndex,
+  externalImports: readonly string[] | undefined,
+): WorkspaceSourceAudit {
+  const additional = auditWorkspaceImportsLeftExternal(index, externalImports);
+  return additional.length === 0 ? preflight : {
+    ...preflight,
+    diagnostics: orderWorkspaceSourceDiagnostics([...preflight.diagnostics, ...additional]),
   };
 }
 

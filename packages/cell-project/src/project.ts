@@ -104,6 +104,7 @@ export interface LoadedCellProject {
   readonly hostDefaults: readonly HostDefault[];
   /** One entry per declared Cell, in declaration order. */
   readonly cells: readonly ProjectCellLock[];
+  readonly cellsById: ReadonlyMap<string, ProjectCellLock>;
   /** The installed versions the freshness rules compared against. */
   readonly resolvedVersions: Readonly<Record<string, string>>;
   /** Null when there are no recorded decisions to check. */
@@ -153,7 +154,7 @@ function currentProbeFingerprint(registry: CellRegistry, record: LockedDependenc
  * would turn "this process cannot say" into "unchanged" — the false-fresh direction AGENTS.md
  * rule 6 forbids. The projection therefore withholds extension records, and `plan` reports why.
  */
-function deploymentEnvironment(project: Omit<LoadedCellProject, "cells">, cellId: string): LockEnvironment {
+function deploymentEnvironment(project: Omit<LoadedCellProject, "cells" | "cellsById">, cellId: string): LockEnvironment {
   const probeFingerprints: Record<string, string> = {};
   // The lock's own lookup, not a second copy of its precedence (#157): an exact Cell record wins
   // over the `null` fallback, and that order is `findLockDecision`'s. A record for *another* Cell
@@ -296,7 +297,7 @@ export async function loadCellProject(options: LoadCellProjectOptions): Promise<
     hostDefaults,
     resolvedVersions: versions,
     toolchain,
-  } satisfies Omit<LoadedCellProject, "cells">;
+  } satisfies Omit<LoadedCellProject, "cells" | "cellsById">;
 
   const cells = registry.cells.map(cell => {
     const projection = projectLocalDecisions({
@@ -323,12 +324,12 @@ export async function loadCellProject(options: LoadCellProjectOptions): Promise<
     } satisfies ProjectCellLock;
   });
 
-  return { ...base, cells };
+  return { ...base, cells, cellsById: new Map(cells.map(cell => [cell.cellId, cell])) };
 }
 
 /** The lock view of one Cell, or a refusal naming the id — the registry has not drifted here. */
 export function cellLockOf(project: LoadedCellProject, cellId: string): ProjectCellLock {
-  const found = project.cells.find(cell => cell.cellId === cellId);
+  const found = project.cellsById.get(cellId);
   if (found === undefined) {
     throw new Error(
       `No lock projection for Cell "${cellId}". The project declares: ${project.cells.map(cell => cell.cellId).join(", ") || "(none)"}.`,

@@ -63,9 +63,10 @@ import {
   FRONTEND_LIBRARIES_FIELD_NAME,
   frontendLibraryIds,
 } from "./frontend-libraries.ts";
-import { auditWorkspaceSource, formatWorkspaceSourceAudit } from "./workspace-source-audit.ts";
+import { auditWorkspaceSource, completeWorkspaceAudit, formatWorkspaceSourceAudit, indexWorkspaceGraph } from "./workspace-source-audit.ts";
 import type {
   WorkspaceGraph,
+  WorkspaceGraphIndexResult,
   WorkspaceSourceAudit,
   WorkspaceSourceDiagnostic,
 } from "./workspace-source.ts";
@@ -410,26 +411,10 @@ export interface CompileCellOptions {
    */
   readonly extensionMappings?: NormalizedExtensionMappings;
   /**
-   * The workspace graph this compile resolves against, when the project has one.
-   *
-   * Take it from {@link loadPnpmWorkspaceGraph} — `(await loadPnpmWorkspaceGraph({ root })).graph` —
-   * which reads it from the project's own `pnpm-workspace.yaml` and member manifests.
-   * The parameter's whole point is that the compiler is handed the *real* Vite+/pnpm
-   * graph rather than a hand-written one, which is the criterion #14 moved to #15.
-   *
-   * Pass the **raw graph**, not the loader's index: the audit indexes it itself, so
-   * a graph whose own coherence is broken (a duplicated name, a machine-specific
-   * directory) reports that finding as part of the same result instead of having it
-   * silently dropped. The loader returns both together for exactly this reason.
-   *
-   * Absent means "the caller did not state a graph", and the workspace audit then
-   * abstains exactly as #14 requires — no claim is made about workspace packages,
-   * which is the #6 behaviour rather than a claim that none are involved. Passing
-   * the graph does **not** change how modules resolve: the bundler still resolves
-   * through `node_modules`, and this option adds an *audit* of the result, never a
-   * second resolver (#6 forbids one).
+   * Supply the loader result (index plus graph diagnostics) to share one project's index,
+   * or a raw graph for a standalone compile. Both audit only, without changing resolution.
    */
-  readonly workspace?: WorkspaceGraph;
+  readonly workspace?: WorkspaceGraph | WorkspaceGraphIndexResult;
   /**
    * The largest static asset one Cell may inline, in bytes (#98).
    *
@@ -708,8 +693,9 @@ export async function compileCell(
   // built. With no graph there is no workspace audit to run and nothing for the
   // preflight to decide — so a graph-less #6 compile takes exactly the path it took
   // before this seam existed: one `bundle()` and no analysis pass.
-  let entrySpecifiers: readonly string[] | undefined;
+  let audit: { preflight: WorkspaceSourceAudit; graph: WorkspaceGraphIndexResult } | undefined;
   if (options.workspace !== undefined) {
+    let entrySpecifiers: readonly string[];
     const resolveEntrySpecifiers = options.bundler.resolveEntrySpecifiers;
     // A graph was supplied, so the pre-bundle guarantee is mandatory — and a port
     // without the capability is refused rather than quietly audited after the build.
@@ -748,8 +734,9 @@ export async function compileCell(
       };
     }
 
+    const graph = "index" in options.workspace ? options.workspace : indexWorkspaceGraph(options.workspace);
     const preflight = auditWorkspaceSource({
-      workspace: options.workspace,
+      workspace: graph,
       dependencies: input.dependencies,
       entryModuleIds: entrySpecifiers,
       frontendLibraries: collectFrontendLibraries(input.dependencies).libraries,
@@ -771,6 +758,7 @@ export async function compileCell(
         workspace: preflight,
       };
     }
+    audit = { preflight, graph };
   }
 
   let module: BundledCellModule;
@@ -795,18 +783,7 @@ export async function compileCell(
     };
   }
 
-  // The post-build audit, over the same graph, now with what the build actually
-  // produced. It re-runs the preflight checks (they cannot newly fail) and adds the
-  // two that need the output: what the bundler left external, and the metadata that
-  // will be written.
-  //
-  // `entrySpecifiers` is defined whenever `options.workspace` is — the pre-bundle
-  // block above sets both together — so the pair is read from one narrowing rather
-  // than two independent `undefined` checks that could drift apart.
-  const workspace =
-    options.workspace === undefined || entrySpecifiers === undefined
-      ? undefined
-      : auditWorkspaceForCompile(input, options.workspace, module, entrySpecifiers);
+  const workspace = audit && completeWorkspaceAudit(audit.preflight, audit.graph.index, module.externalImports);
 
   const outcome = assembleCellArtifact({
     module,
@@ -841,39 +818,4 @@ function isPreBundleFatalWorkspaceDiagnostic(diagnostic: WorkspaceSourceDiagnost
     diagnostic.code === "circular-workspace-dependency" ||
     diagnostic.code === "workspace-package-decided-as-dependency"
   );
-}
-
-/**
- * `#14`'s audit, with this compile's inputs.
- *
- * Every input is taken from something the build already established rather than
- * asked of the caller a second time:
- *
- * - the graph is the caller's `options.workspace`, read from the project's own
- *   manifest by `loadPnpmWorkspaceGraph`;
- * - the entry's module ids are the bundler's, from the pre-bundle pass;
- * - the external imports are the bundler's own report, so the audit sees what
- *   actually survived rather than what was authored;
- * - `frontendLibraries` is derived from the decisions by the same function assembly
- *   uses, so the metadata the audit checks and the metadata the artifact carries are
- *   one computation.
- *
- * The graph is handed over *raw* rather than pre-indexed, which is deliberate: the
- * audit indexes it itself, so a graph whose own coherence is broken (a duplicated
- * name, a machine-specific directory) reports that as part of this same result.
- * Passing an already-indexed graph would silently drop exactly those findings.
- */
-function auditWorkspaceForCompile(
-  input: CompileCellInput,
-  workspace: WorkspaceGraph,
-  module: BundledCellModule,
-  entrySpecifiers: readonly string[],
-): WorkspaceSourceAudit {
-  return auditWorkspaceSource({
-    workspace,
-    dependencies: input.dependencies,
-    externalImports: module.externalImports ?? [],
-    frontendLibraries: collectFrontendLibraries(input.dependencies).libraries,
-    entryModuleIds: entrySpecifiers,
-  });
 }

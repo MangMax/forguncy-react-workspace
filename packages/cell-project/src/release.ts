@@ -106,12 +106,15 @@ export async function releaseProject(options: ReleaseSourceOptions & {
         }
         return { ...receipt, verified: cells.length > 0, cells, mutated: [], uncertain: [] };
       }
+      const fingerprints = new Map(build.report.cells.map(cell => [cell.cellId, cell.artifact?.fingerprint]));
+      const targetIds = new Map(targets.map(({ target, cellId }) => [JSON.stringify([target.pageName, target.cell]), cellId]));
       const sync = await syncProject(build, { expectedProject, port: { ...forwarded,
         setCells: async (request, guard) => {
           for (const row of request.cells) {
-            const entry = targets.find(({target}) => target.pageName === request.pageName && target.cell === row.cell);
-            if (!entry) throw new Error("Unexpected deployment target.");
-            await verifyLive(checks.get(entry.cellId)!, checks.get(entry.cellId)!.actual);
+            const cellId = targetIds.get(JSON.stringify([request.pageName, row.cell]));
+            if (!cellId) throw new Error("Unexpected deployment target.");
+            const check = checks.get(cellId)!;
+            await verifyLive(check, check.actual);
           }
           return port.setCells(request, guard);
         }
@@ -122,7 +125,7 @@ export async function releaseProject(options: ReleaseSourceOptions & {
         const verified = !after.block && verifiedCell(cell) && !!cell.readBack?.actualFingerprint;
         const deployment = verified ? await publish(checks.get(cell.cellId)!, cell.readBack!.actualFingerprint!) : null;
         cells.push({ ...cell, verified, deployment,
-          fingerprint: build.report.cells.find(built => built.cellId === cell.cellId)?.artifact?.fingerprint ?? null });
+          fingerprint: fingerprints.get(cell.cellId) ?? null });
       }
       return { ...receipt, verified: !sync.designer.block && !after.block && cells.length > 0 && cells.every(cell => cell.verified),
         finalDesigner: after, cells, uncertain: sync.uncertain, mutated: sync.mutated };

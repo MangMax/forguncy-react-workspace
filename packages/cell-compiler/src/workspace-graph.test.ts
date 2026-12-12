@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { buildCellProject } from "./build-cell-project.ts";
 import { auditWorkspaceSource, classifyWorkspaceModule, traceWorkspaceSourceClosure, workspacePackageFor } from "./workspace-source-audit.ts";
 import { loadPnpmWorkspaceGraph, PNPM_WORKSPACE_FILE } from "./workspace-graph.ts";
 
@@ -70,6 +71,27 @@ function manifest(fields: Record<string, unknown>): string {
 // ---------------------------------------------------------------------------
 
 describe("the workspace graph read from this repository", () => {
+  it("keeps graph diagnostics and declaration order across Cells without changing artifact bytes", async () => {
+    const root = await fixtureRoot({
+      [PNPM_WORKSPACE_FILE]: 'packages: ["packages/*"]',
+      "packages/a/package.json": manifest({ name: "@app/shared" }),
+      "packages/b/package.json": manifest({ name: "@app/shared" }),
+      "App.ts": "export function App() { return null; }",
+      "forguncy.config.mjs": 'export default { cells: { z: { entry: "./App.ts", target: { pageName: "P", cell: "A1" } }, a: { entry: "./App.ts", target: { pageName: "P", cell: "A2" } } } };',
+    });
+    const options = { root, dependencies: [] };
+    const baseline = await buildCellProject({ ...options, workspace: false });
+    const audited = await buildCellProject(options);
+    expect(audited.cells.map(cell => cell.cellId)).toEqual(["z", "a"]);
+    for (const [index, { outcome }] of audited.cells.entries()) {
+      expect(outcome.status).toBe("compiled");
+      expect(outcome.artifact?.code).toBe(baseline.cells[index]?.outcome.artifact?.code);
+      expect(outcome.workspace?.diagnostics).toContainEqual(expect.objectContaining({ code: "workspace-graph-conflict" }));
+    }
+    await writeFile(join(root, "packages/b/package.json"), manifest({ name: "@app/other" }));
+    expect((await buildCellProject(options)).cells.map(cell => cell.outcome.workspace?.diagnostics)).toEqual([[], []]);
+  });
+
   it("indexes every workspace member with no diagnostics", async () => {
     const { index, diagnostics } = await loadPnpmWorkspaceGraph({ root: repositoryRoot });
 

@@ -27,7 +27,7 @@
  * a green plan is `local` evidence (AGENTS.md rules 6–7).
  */
 
-import type { CellRegistry, DependencyDecision, ExtensionLibraryListing } from "@forguncy-react-workspace/core";
+import type { ExtensionLibraryListing } from "@forguncy-react-workspace/core";
 import {
   cellTargetLabel,
   deployedStateOfRead,
@@ -164,24 +164,17 @@ function requireArtifacts(build: ProjectBuild): readonly CompiledCell[] {
   });
 }
 
-function decisionsOf(build: ProjectBuild, cellId: string): readonly DependencyDecision[] {
-  return cellLockOf(build.project, cellId).decisions;
-}
-
 function reportOf(
   build: ProjectBuild,
   plan: CellSyncPlan,
   cell: CompiledCell,
+  bindings: CellBindingsReport | undefined,
   observed: ReadCellSourceResult | undefined,
   listings: readonly ExtensionLibraryListing[] | undefined,
 ): PlannedCellSync {
   const { cellId, artifact } = cell;
   const targetStateRead = observed !== undefined;
   const dispatch = planSetCellsDispatch(plan);
-  // The build's own per-Cell entry carries the declaration whether or not the cell compiled,
-  // and `requireArtifacts` has already guaranteed every entry compiled — so the lookup cannot
-  // miss; a missing one is a drifted project, not an undeclared Cell.
-  const bindings = build.report.cells.find(cell => cell.cellId === cellId)?.bindings;
   return {
     cellId,
     target: { pageName: plan.target.pageName, cell: plan.target.cell },
@@ -256,29 +249,20 @@ function describeHold(reason: string, plan: CellSyncPlan): string {
 /** Runs the shared plan over every compiled Cell, with one deployed state per target. */
 function planAll(
   build: ProjectBuild,
+  artifacts: readonly CompiledCell[],
   observed: ReadonlyMap<string, ReadCellSourceResult>,
   listings: readonly ExtensionLibraryListing[] | undefined,
   options: PlanProjectOptions,
   designer: DesignerEvidence | null,
 ): ProjectPlan {
-  const artifacts = requireArtifacts(build);
   const registry = build.project.registry;
-
-  // Targets are resolved through the registry, together, before any plan exists: a project whose
-  // config maps two Cells to one destination must fail as a whole rather than produce N-1 plans
-  // and one silent overwrite (`mcp-sync`'s own guard, not restated here).
-  resolveCellSyncTargets(
-    registry,
-    artifacts.map(cell => cell.cellId),
-  );
-
   const assets = projectExtensionAssets(build.project.root);
   const plans = planCellSyncTargets(
     registry,
     artifacts.map((cell): CellSyncTargetPlan => ({
       cellId: cell.cellId,
       artifact: cell.artifact,
-      decisions: decisionsOf(build, cell.cellId),
+      decisions: cellLockOf(build.project, cell.cellId).decisions,
       ...(designer?.block == null ? {} : { projectBlock: designer.block }),
       deployed: observed.has(cell.cellId)
         ? deployedStateOfRead(observed.get(cell.cellId)!)
@@ -292,7 +276,7 @@ function planAll(
   const cellPlans = plans.map((plan, index) => ({ cellId: artifacts[index]?.cellId ?? plan.target.cell, plan }));
   const preflight = staticPreflight(build.project.root, artifacts.map(cell => cell.cellId), options.userFile, designer !== null);
   const reports = cellPlans.map(({ cellId, plan }, index) => {
-    const report = reportOf(build, plan, artifacts[index]!, observed.get(cellId), listings);
+    const report = reportOf(build, plan, artifacts[index]!, build.report.cells[index]?.bindings, observed.get(cellId), listings);
     if (designer?.block) return { ...report, heldBecause: designer.block };
     return preflight.errors.length ? { ...report, wouldWrite: false, heldBecause: "Project static asset preflight failed." } : report;
   });
@@ -326,7 +310,7 @@ function planAll(
  * *would* be written, not a placeholder. What it cannot say is whether the target is free.
  */
 export function planProject(build: ProjectBuild, options: PlanProjectOptions = {}): ProjectPlan {
-  return planAll(build, new Map(), undefined, options, null);
+  return planAll(build, requireArtifacts(build), new Map(), undefined, options, null);
 }
 
 export interface PlanAgainstPortOptions extends PlanProjectOptions {
@@ -346,14 +330,14 @@ export async function planProjectAgainstPort(build: ProjectBuild, options: PlanA
   const registry = build.project.registry;
 
   const expected = registry.runtime.designerProjectPath;
-  resolveCellSyncTargets(registry, artifacts.map(cell => cell.cellId));
+  const targets = resolveCellSyncTargets(registry, artifacts.map(cell => cell.cellId));
   let designer = await designerEvidence(expected, options.port);
   let listings: readonly ExtensionLibraryListing[] | undefined;
   const observed = new Map<string, ReadCellSourceResult>();
   if (designer.identity === "matches" || designer.identity === "unconfigured") {
     listings = await options.port.listFrontendLibraries({});
-    for (const cell of artifacts) {
-      observed.set(cell.cellId, await options.port.readCellSource(targetOf(registry, cell.cellId)));
+    for (const { cellId, target } of targets) {
+      observed.set(cellId, await options.port.readCellSource(target));
     }
     if (expected !== undefined) {
       const after = await designerEvidence(expected, options.port);
@@ -365,7 +349,7 @@ export async function planProjectAgainstPort(build: ProjectBuild, options: PlanA
     }
   }
 
-  const planned = planAll(build, observed, listings, options, designer);
+  const planned = planAll(build, artifacts, observed, listings, options, designer);
 
   return {
     ...planned,
@@ -375,12 +359,6 @@ export async function planProjectAgainstPort(build: ProjectBuild, options: PlanA
       portDescription: options.portDescription ?? "caller-supplied port",
     },
   };
-}
-
-/** A Cell's declared destination, through the one registry that answers it. */
-function targetOf(registry: CellRegistry, cellId: string): { readonly pageName: string; readonly cell: string } {
-  const cell = registry.require(cellId);
-  return { pageName: cell.target.pageName, cell: cell.target.cell };
 }
 
 /** The plan as lines a terminal or a PR body can carry. */

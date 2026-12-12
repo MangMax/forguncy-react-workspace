@@ -302,7 +302,7 @@ async function resolveProjectRegistry(project: CellProjectSource): Promise<CellR
 async function readWorkspaceGraph(
   projectRoot: string,
   requested: CellProjectWorkspace,
-): Promise<{ readonly graph: Awaited<ReturnType<typeof loadPnpmWorkspaceGraph>>["graph"] } | undefined> {
+): Promise<Awaited<ReturnType<typeof loadPnpmWorkspaceGraph>> | undefined> {
   if (requested === false) {
     return undefined;
   }
@@ -310,8 +310,7 @@ async function readWorkspaceGraph(
   if (typeof requested === "object") {
     // Explicit root: read it, and let a missing manifest throw. A caller that named a workspace
     // root has made a claim about the project, so silently auditing nothing would hide a wrong one.
-    const loaded = await loadPnpmWorkspaceGraph({ root: requested.root });
-    return { graph: loaded.graph };
+    return loadPnpmWorkspaceGraph({ root: requested.root });
   }
 
   const workspaceRoot = findWorkspaceRoot(projectRoot);
@@ -329,8 +328,7 @@ async function readWorkspaceGraph(
     return undefined;
   }
 
-  const loaded = await loadPnpmWorkspaceGraph({ root: workspaceRoot });
-  return { graph: loaded.graph };
+  return loadPnpmWorkspaceGraph({ root: workspaceRoot });
 }
 
 /**
@@ -387,7 +385,7 @@ export async function buildCellProject(options: BuildCellProjectOptions): Promis
       layout: { heightMode: plan.heightMode },
       ...(options.entryKind === undefined ? {} : { entryKind: options.entryKind }),
       ...(codeBudgetCharacters === undefined ? {} : { codeBudgetCharacters }),
-      ...(workspace === undefined ? {} : { workspace: workspace.graph }),
+      ...(workspace === undefined ? {} : { workspace }),
     });
 
     cells.push({
