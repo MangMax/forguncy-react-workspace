@@ -24,6 +24,11 @@ interface LedgerOptions {
   expectedProject: string;
 }
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+export function normalizeCommit(value: string) {
+  const commit = value.toLowerCase();
+  if (!oid.test(commit)) throw new Error("Supply a full source commit SHA.");
+  return commit;
+}
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 function stable(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>
@@ -41,9 +46,9 @@ function git(root: string, args: string[], input?: string, allowed: readonly num
   }
   return { output: result.stdout.trim(), status: result.status };
 }
-export function repositoryIdentity(root: string, remote: string) {
+export function repositoryIdentity(root: string, remote: string, relativeTo = root) {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(remote)) throw new Error("Invalid Git remote name.");
-  return canonicalRepository(root, git(root, ["remote", "get-url", remote]).output);
+  return canonicalRepository(relativeTo, git(root, ["remote", "get-url", remote]).output);
 }
 function canonicalRepository(root: string, url: string) {
   if (/^[\w+.-]+:\/\//.test(url)) {
@@ -138,12 +143,19 @@ function swap(options: LedgerOptions, ref: string, previous: string, next: strin
   git(options.root, ["push", "--no-follow-tags", "--force-with-lease=" + ref + ":" + previous,
     options.remote, next + ":" + ref]);
 }
-export async function withDeploymentLock<T>(options: LedgerOptions, candidateCheckout: string, commit: string, run: (lock: string) => Promise<T>) {
-  const repository = repositoryIdentity(options.root, options.remote);
+export function verifyPushDestination(options: Pick<LedgerOptions, "root" | "remote">, relativeTo = options.root) {
+  const repository = repositoryIdentity(options.root, options.remote, relativeTo);
   const pushUrls = git(options.root, ["remote", "get-url", "--push", "--all", options.remote]).output.split(/\r?\n/);
-  if (pushUrls.length !== 1 || canonicalRepository(options.root, pushUrls[0]) !== repository) {
+  if (pushUrls.length !== 1 || canonicalRepository(relativeTo, pushUrls[0]) !== repository) {
     throw new Error("Deployment requires a single matching Git fetch and push destination.");
   }
+  // Keep the configured remote for network endpoints (including host:path) and absolute paths.
+  const relativeLocal = !isAbsolute(pushUrls[0]) && !/^[^/\\]+:/.test(pushUrls[0]);
+  return { repository, pushTo: relativeLocal ? repository : options.remote };
+}
+
+export async function withDeploymentLock<T>(options: LedgerOptions, candidateCheckout: string, commit: string, run: (lock: string) => Promise<T>) {
+  verifyPushDestination(options);
   // The invoking repo can lack an exact remote commit that the clean build checkout just fetched.
   if (git(options.root, ["cat-file", "-e", commit], undefined, [0, 1, 128]).status !== 0) {
     const top = git(candidateCheckout, ["rev-parse", "--show-toplevel"]).output;

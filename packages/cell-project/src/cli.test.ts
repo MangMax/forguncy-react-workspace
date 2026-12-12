@@ -288,7 +288,12 @@ describe("the CLI's argument grammar", () => {
     for (const spelling of ["--help", "-h"]) {
       const result = await cli(["build", spelling], root);
       expect(result.code, spelling).toBe(0);
-      expect(result.stdout, spelling).toContain("fgc-cell build");
+      expect(result.stdout, spelling).toMatch(/fgc-cell build .*\[--out <dir>\]/);
+      const sync = result.stdout.split("fgc-cell sync ")[1]?.split("\n\n")[0];
+      expect(sync).toContain("--port <module>");
+      expect(sync).toContain("[--user-file <UserFile directory>]");
+      expect(sync).toContain("[--json]");
+      expect(sync).not.toContain("--adopt-existing");
       // A compile would print the project path or artifact lines; usage is all there is.
       expect(result.stdout, spelling).not.toContain("fingerprint");
     }

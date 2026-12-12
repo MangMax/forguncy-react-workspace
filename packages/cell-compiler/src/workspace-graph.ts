@@ -347,36 +347,13 @@ export interface LoadWorkspaceGraphOptions {
   readonly fileName?: string;
 }
 
-/**
- * What the loader returns: the graph it read, the index of it, and the findings.
- *
- * All three, because two different consumers need two different views and neither
- * can be recovered from the other:
- *
- * - `index` is what a caller that wants to *look packages up* uses
- *   (`workspacePackageFor`, `classifyWorkspaceModule`). One record per name, with
- *   duplicates already resolved.
- * - `graph` is what `compileCell`'s `workspace` option takes, and it has to be the
- *   raw records rather than the index's. The audit indexes its input itself, so
- *   handing it the *deduped* list would re-index a list that no longer has the
- *   duplicate in it — and the `workspace-graph-conflict` finding the project
- *   actually has would vanish from the report. Passing the raw graph is what keeps
- *   "the graph is incoherent" reportable through the compile seam.
- *
- * `diagnostics` are the index's, so a caller that only wants to look things up does
- * not have to know the raw form exists.
- */
+/** Preserve diagnostics alongside the index so a shared lookup never hides duplicate declarations. */
 export interface LoadedWorkspaceGraph extends WorkspaceGraphIndexResult {
-  /** The records as read, before indexing: what `compileCell`'s `workspace` option takes. */
   readonly graph: WorkspaceGraph;
 }
 
 /**
  * Reads the pnpm workspace graph from a real project root.
- *
- * The result carries the raw graph *and* its index, for the reason
- * {@link LoadedWorkspaceGraph} gives: the two are different views and the audit
- * needs the raw one to keep a graph-coherence finding reportable.
  *
  * Throws only for an unreadable or unsupported *input* — a missing workspace file,
  * malformed YAML, an unsupported glob form. A graph that is merely incoherent (a

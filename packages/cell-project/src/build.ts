@@ -35,9 +35,9 @@ import type {
   CellProjectWorkspace,
 } from "@forguncy-react-workspace/cell-compiler";
 import type { CellBindingFieldName, CellBindingFieldState, CellEntryKind, DependencyDecision, NormalizedCellBindings } from "@forguncy-react-workspace/core";
-import { cellBindingFieldStates, compareCodeUnits } from "@forguncy-react-workspace/core";
+import { assertDistinctTargetClaims, cellBindingFieldStates, compareCodeUnits } from "@forguncy-react-workspace/core";
 import { fingerprintArtifact } from "@forguncy-react-workspace/mcp-sync";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { cellLockOf, loadCellProject, projectExtensionMappings } from "./project.ts";
@@ -236,35 +236,79 @@ function assertUniqueArtifactFileNames(cellIds: readonly string[]): void {
   }
 }
 
-/**
- * The `.js` file names a previous build's manifest recorded, for stale-artifact cleanup.
- *
- * Only names a *previous manifest* claims are ever removed — never a sweep of `*.js` in the
- * output directory, because nothing says that directory is exclusively the build's: a caller may
- * point `--out` somewhere shared. A manifest that is absent, malformed or older than v2 simply
- * yields no candidates, so a corrupt manifest cannot turn cleanup destructive and an unreadable
- * one cannot block the build.
- */
-async function previouslyManagedArtifacts(outDir: string): Promise<readonly string[]> {
-  let text: string;
+const MANIFEST_GENERATOR = "@forguncy-react-workspace/cell-project";
+const MANIFEST_VERSION = 2;
+
+function nonblank(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+async function readOutput(path: string): Promise<string | undefined> {
   try {
-    text = await readFile(join(outDir, BUILD_MANIFEST_FILE_NAME), "utf8");
+    if (!(await lstat(path)).isFile()) throw new Error("Expected a regular build output at " + path);
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function manifestArtifacts(text: string, path: string): ManifestArtifact[] {
+  const invalid = new Error("Cannot verify existing manifest at " + path + ". Select a separate --out directory.");
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
   } catch {
-    return [];
+    throw invalid;
+  }
+  if (parsed?.generator !== MANIFEST_GENERATOR || parsed.schemaVersion !== MANIFEST_VERSION || !Array.isArray(parsed.cells)) {
+    throw invalid;
+  }
+  const artifacts: ManifestArtifact[] = [];
+  const claims = [];
+  for (const cell of parsed.cells) {
+    if (!nonblank(cell?.cellId) || !nonblank(cell.target?.pageName) || !nonblank(cell.target.cell) ||
+        !nonblank(cell.target.locatorKey) || !Array.isArray(cell.diagnostics) ||
+        !Array.isArray(cell.delivery?.declaredExtensions) ||
+        (cell.bindings !== null && !Array.isArray(cell.bindings?.declaredFields))) throw invalid;
+    claims.push({ cellId: cell.cellId, pageName: cell.target.pageName, cell: cell.target.cell, locatorKey: cell.target.locatorKey });
+    if (cell.status === "rejected" && cell.artifact === null) continue;
+    const artifact = cell.artifact;
+    if (cell.status !== "compiled" || artifact?.file !== artifactFileName(cell.cellId) ||
+        !Number.isSafeInteger(artifact.characters) || artifact.characters < 0 ||
+        !nonblank(artifact.fingerprint) || !/^[a-f0-9]{64}$/.test(artifact.fingerprint) ||
+        !Array.isArray(artifact.frontendLibraries) || !artifact.frontendLibraries.every(nonblank) ||
+        !Array.isArray(artifact.resources)) throw invalid;
+    artifacts.push(artifact);
   }
   try {
-    const parsed = JSON.parse(text) as {
-      cells?: readonly { artifact?: { file?: unknown } | null }[];
-    };
-    if (!Array.isArray(parsed.cells)) {
-      return [];
+    assertUniqueArtifactFileNames(claims.map(claim => claim.cellId));
+    assertDistinctTargetClaims(claims, "previous build manifest");
+  } catch {
+    throw invalid;
+  }
+
+  return artifacts;
+}
+
+// Verify every cleanup candidate before changing any files in a shared output directory.
+async function staleArtifacts(outDir: string, current: ReadonlySet<string>): Promise<readonly string[]> {
+  const path = join(outDir, BUILD_MANIFEST_FILE_NAME);
+  const text = await readOutput(path);
+  if (text === undefined) return [];
+  const files: string[] = [];
+  for (const artifact of manifestArtifacts(text, path)) {
+    if (current.has(artifact.file.toLowerCase())) continue;
+    const file = join(outDir, artifact.file);
+    const code = await readOutput(file);
+    if (code === undefined) continue;
+    const frontendLibraries = artifact.frontendLibraries.map(libraryId => ({ libraryId }));
+    if (code.length !== artifact.characters || fingerprintArtifact({ code, frontendLibraries }) !== artifact.fingerprint) {
+      throw new Error("Refusing to remove a modified artifact: " + file);
     }
-    return parsed.cells
-      .map(cell => cell.artifact?.file)
-      .filter((file): file is string => typeof file === "string" && /^[^\\/]+\.js$/.test(file));
-  } catch {
-    return [];
+    files.push(artifact.file);
   }
+  return files;
 }
 
 /** The compiler's inlined-resource ledger, reduced to the manifest's shape. */
@@ -416,8 +460,8 @@ function serializeManifest(report: ProjectBuildReport): string {
     // Bumped to 2 for #178: a v1 reader sees a version it does not understand rather than
     // silently dropping the `bindings` half of each Cell — the presence of which is exactly
     // what a consumer reconciling the manifest against the config cannot afford to lose.
-    schemaVersion: 2,
-    generator: "@forguncy-react-workspace/cell-project",
+    schemaVersion: MANIFEST_VERSION,
+    generator: MANIFEST_GENERATOR,
     cells: report.cells.map(cell => ({
       cellId: cell.cellId,
       target: cell.target,
@@ -493,7 +537,7 @@ export async function compileProject(options: BuildProjectOptions): Promise<Proj
     // reads the directory would pick up a stale artifact as though it were current. Only files
     // the *previous manifest* claims are touched; anything else in the directory is the user's.
     const currentFiles = new Set(cells.flatMap(cell => (cell.artifact === null ? [] : [cell.artifact.file.toLowerCase()])));
-    const stale = (await previouslyManagedArtifacts(outDir)).filter(file => !currentFiles.has(file.toLowerCase()));
+    const stale = await staleArtifacts(outDir, currentFiles);
     // The artifacts first, the manifest last: a manifest naming a file this run failed to write
     // would be worse than no manifest at all.
     await Promise.all(

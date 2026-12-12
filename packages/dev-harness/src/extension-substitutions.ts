@@ -1,98 +1,16 @@
 /**
- * Making the project's `extensionChoices` *resolve*, rather than only be reported.
- *
- * Decision sources: GitHub Issues
- * - #23 — "Implement: Vite+ local React Cell dev harness with HMR"
- *   (https://github.com/Mang-X/forguncy-react-workspace/issues/23), whose plan step 5 asks for "a
- *   clear mechanism for extension-backed packages in local mode: explicit npm/local substitute or
- *   a diagnostic saying real-runtime validation is required", and
- * - #22 — "Spec: local Vite+ development runtime for React Cells"
- *   (https://github.com/Mang-X/forguncy-react-workspace/issues/22), whose Responsibilities say
- *   "`extension` packages can either **use** an explicit local shim/npm source or be marked as
- *   requiring real-runtime validation", under
- * - #12 — "Spec: `extension` dependencies as external modules + `frontendLibraries` metadata"
- *   (https://github.com/Mang-X/forguncy-react-workspace/issues/12), whose mapping table says which
- *   packages a choice can be about at all.
- *
- * ## The defect this module exists to fix, and how it was found
- *
- * The audit (`local-dev-audit.ts`) reads `extensionChoices` and reports on them, which is half of
- * plan step 5. It does not make them true. Review of that PR found the consequence and the finding
- * was correct, measured against a real Vite server rather than reasoned about:
- *
- * | declaration | what actually loaded |
- * | --- | --- |
- * | `substitute`, `kind: "project-shim"`, `resolvesTo: "./shim.ts"` | the **npm copy**; the shim was never consulted |
- * | `real-runtime-only` | the **npm copy**, as long as the package was installed |
- *
- * The second row is a contradiction rather than an omission. The branch's own contract record says
- * "no stand-in is used" and "the dependency is not exercised at all"
- * (`LOCAL_DEV_STRATEGY_HANDLINGS`, `extension`), so a project that declared it was told the loop
- * could not exercise that dependency — while the loop exercised an npm copy of it. `resolvesTo` and
- * `kind` were, in short, documentation: read by the validator and by no resolver.
- *
- * ## What a declaration now means
- *
- * Every choice resolves to a **generated module**, whatever its target, so there is one mechanism
- * and one place a declaration is honoured:
- *
- * - **`substitute` + `npm-package`** — the module re-exports the named package.
- * - **`substitute` + `project-shim`** — the module re-exports the project's own file. This is the
- *   half that was most clearly broken: the reason a project supplies a shim is that the npm copy is
- *   the wrong thing to run, so substituting the npm copy *anyway* is the opposite of the
- *   declaration.
- * - **`real-runtime-only`** — the module **throws** the project's own acknowledgement, and the id
- *   never reaches an npm copy.
- *
- * That last one is the judgement call here, so the reasoning is stated rather than left in the
- * diff. Two readings of "no stand-in is used" were available: (a) the import fails, or (b) the
- * import takes the ordinary npm path and the acknowledgement merely warns that this proves nothing.
- * Reading (b) is what the harness did, and the contract's own words rule it out — a dependency that
- * loads and runs *is* exercised, and the `consequence` the project wrote ("what this leaves
- * unexercised") would be false. Reading (a) is also what this package already does for the
- * identical situation on the host bridge: a bridged id with no local copy is aliased to a module
- * that throws the explanation, because letting the import take the ordinary npm path "would be
- * worse, because it would either fail with Vite's generic message or, if another install happened
- * to be reachable, bind a copy the artifact will never carry" (`unavailableHostModules`). Same
- * problem, same answer, so the two mechanisms agree.
- *
- * It stays **non-blocking**, as the contract says it must: the server starts, every other Cell keeps
- * working, and only the import that needs the extension fails — naming the library, the global and
- * the project's own stated consequence.
- *
- * ## Why a generated module and an exact `resolveId`, and not an alias
- *
- * Measured, in several attempts, and the failures are the reason:
- *
- * - **`resolve.alias` with a string replacement over-claims.** Vite matches a string pattern as
- *   `importee === pattern || importee.startsWith(pattern + "/")`, so aliasing
- *   `@tanstack/react-query` also rewrites `@tanstack/react-query/persist` — an id #12's table
- *   deliberately does not intercept, because the extension does not provide it. The over-claim is
- *   not theoretical: with a string alias, resolving that subpath produced a request for
- *   `./persist` *inside the substitute package*, which is not a file.
- * - **An anchored RegExp avoids that but does not resolve.** A single-id pattern leaves the
- *   subpath alone, and then the replacement has to be resolvable as a bare specifier from the
- *   importing file, which it is not (`500`: `"./persist" is not exported …`).
- * - **A bare package name returned from `resolveId` produces `/@id/<name>`, which 404s.**
- * - **An absolute file returned from `resolveId` bypasses the dependency optimizer**, and a
- *   CommonJS package served that way has no named exports at all — the trap `host-modules.ts`
- *   documents at length for `react`.
- * - **A `\0`-prefixed virtual module cannot name a bare specifier inside itself** — it has no
- *   importer directory, so `export * from "@tanstack/query-core"` fails to resolve.
- *
- * What does work, and is therefore what this module generates: `resolveId` matches the declared id
- * **exactly** and returns a `\0`-prefixed virtual id, and `load` generates a module whose
- * re-export target is an **absolute path** — the substitute package's directory, or the shim file.
- * The directory rather than the entry file, for `host-modules.ts`'s reason: a directory target goes
- * through Vite's ordinary resolution, so subpaths stay inside the bound copy and the optimizer
- * interops a CommonJS package; a file target skips all of that.
+ * Apply only the mounted Cell's matched extension choices (#12, #22, #23).
+ * Exact virtual IDs keep sibling packages and subpaths out of the substitution.
+ * Re-export an absolute directory so Vite can resolve the package's exports and
+ * optimize CommonJS. A bare name has no importer directory in a virtual module.
+ * Missing targets and real-runtime-only choices throw at the import site.
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, isAbsolute, join } from "node:path";
+import { locatePackage } from "@forguncy-react-workspace/dependency-resolver/local";
+import { isAbsolute, join } from "node:path";
 
-import { extensionMappingForPackage } from "@forguncy-react-workspace/core";
+import { extensionMappingForPackage, packageNameOfSpecifier } from "@forguncy-react-workspace/core";
 import type { ExtensionExternalMapping } from "@forguncy-react-workspace/core";
 import type { LocalDevExtensionChoice } from "@forguncy-react-workspace/runtime";
 
@@ -164,77 +82,6 @@ export class ExtensionSubstituteError extends Error {
   }
 }
 
-/**
- * Resolve an installed package's directory, as the *importing project* would resolve it.
- *
- * `projectRoot` decides the resolution scope, and what that does and does not guarantee is worth
- * stating precisely because the first draft of this comment overclaimed it. `createRequire` on the
- * project's own `package.json` walks *up* from there, so:
- *
- * - a package in the project's own `node_modules` resolves to the project's copy, which is the
- *   common case for a real project and the one the error message below is written for;
- * - a *hoisted* copy above the project also resolves — measured, not hypothesised: a nonexistent
- *   root under a workspace's parent still resolves `@tanstack/query-core` through the workspace
- *   root's `.pnpm` store. That is node's own answer to "what would this project import", so it is
- *   the right answer for a dev server, and it is *not* a claim that the copy is unique to the
- *   project. A project that needs its own copy must install it where its scope finds it first.
- *
- * Two attempts, and the second is not a nicety: `<package>/package.json` is only resolvable when the
- * package's `exports` map declares that subpath — `@tanstack/query-core` does, but a package that
- * publishes `exports` without it answers `ERR_PACKAGE_PATH_NOT_EXPORTED`. So the second attempt
- * resolves the package's *entry* and walks up from it to the nearest directory whose manifest names
- * the package, which is the only way to find the root when the entry sits in a build subdirectory
- * (`build/modern/index.cjs`).
- *
- * That walk-up is `dependency-resolver`'s `nearestNamedManifest`, arrived at independently and for
- * the same reason: `dirname(entry)` is right only for a flat package, and using it otherwise would
- * hand back `…/build/modern` as if it were the package — resolving an id to a directory that is not
- * the package is worse than reporting the declaration unhonourable, which is what `undefined`
- * becomes at the call site.
- *
- * Not shared with that package: it is async and wants the manifest's *version*, while this is
- * synchronous (it runs inside a resolver hook) and wants only the directory.
- */
-function resolvePackageDirectory(projectRoot: string, packageName: string): string | undefined {
-  const require = createRequire(join(projectRoot, "package.json"));
-
-  try {
-    return dirname(require.resolve(`${packageName}/package.json`));
-  } catch {
-    // Falls through to the entry, which is the form that resolves regardless of an exports map.
-  }
-
-  let entry: string;
-  try {
-    entry = require.resolve(packageName);
-  } catch {
-    return undefined;
-  }
-  if (!isAbsolute(entry)) {
-    return undefined;
-  }
-
-  let directory = dirname(entry);
-  for (;;) {
-    const manifestPath = join(directory, "package.json");
-    if (existsSync(manifestPath)) {
-      try {
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { name?: unknown };
-        if (manifest.name === packageName) {
-          return directory;
-        }
-      } catch {
-        // Unreadable or not JSON: this directory contributes nothing and the walk continues.
-      }
-    }
-    const parent = dirname(directory);
-    if (parent === directory) {
-      return undefined;
-    }
-    directory = parent;
-  }
-}
-
 /** Whether a declared shim is a file that exists, so the declaration is checked and not trusted. */
 function shimIsReadable(path: string): boolean {
   if (!existsSync(path)) return false;
@@ -254,10 +101,10 @@ function shimIsReadable(path: string): boolean {
  * installs (resolved from the project root, so it is the project's copy), while `project-shim`
  * names a file the project supplies *instead of* a package.
  */
-export function resolveChoiceTarget(
+export async function resolveChoiceTarget(
   choice: LocalDevExtensionChoice,
   projectRoot: string,
-): ExtensionSubstitutionTarget {
+): Promise<ExtensionSubstitutionTarget> {
   if (choice.mode === "real-runtime-only") {
     // Never an npm copy. The branch's whole content is that the local loop does not exercise this
     // dependency, and the project's own `consequence` is what the generated module repeats.
@@ -279,13 +126,23 @@ export function resolveChoiceTarget(
         };
   }
 
-  const directory = resolvePackageDirectory(projectRoot, resolvesTo);
-  return directory === undefined
+  // A manifest lookup loses the requested subpath. Never turn it into a root import.
+  if (packageNameOfSpecifier(resolvesTo) !== resolvesTo || /[\\?#]/.test(resolvesTo)) {
+    return {
+      kind: "unavailable",
+      reason: `The npm-package substitute "${resolvesTo}" must name a package root. Use a project-shim to re-export a subpath.`,
+    };
+  }
+  const location = await locatePackage(join(projectRoot, "package.json"), resolvesTo);
+  if (location.outcome === "failed" && location.reason !== "not-installed") {
+    return { kind: "unavailable", reason: `Cannot locate the declared substitute "${resolvesTo}": ${location.reason}.` };
+  }
+  return location.outcome === "failed"
     ? {
         kind: "unavailable",
         reason: `The project declared "${resolvesTo}" as the local substitute for this dependency, and that package is not installed in the project's own tree. Install it, correct \`resolvesTo\`, or record the \`real-runtime-only\` branch instead — resolving the original package instead would run a module the declaration does not name.`,
       }
-    : { kind: "package", directory };
+    : { kind: "package", directory: location.package.directory };
 }
 
 /**
@@ -330,12 +187,13 @@ export function resolveChoiceTarget(
  * fall back to the built-in one and reintroduce the refusal silently. A caller with no registry
  * passes `[]` — a project that declared no rows — rather than omitting the argument.
  */
-export function extensionSubstitutions(
+// Callers must await the project's manifest lookups before installing Vite resolution hooks.
+export async function extensionSubstitutions(
   choices: readonly LocalDevExtensionChoice[],
   projectRoot: string,
   unmatched: readonly string[],
   mappings: readonly ExtensionExternalMapping[],
-): readonly ExtensionSubstitution[] {
+): Promise<readonly ExtensionSubstitution[]> {
   const substitutions: ExtensionSubstitution[] = [];
   const unmatchedPackages = new Set(unmatched);
 
@@ -361,7 +219,7 @@ export function extensionSubstitutions(
     substitutions.push({
       moduleId: choice.packageName,
       packageName: choice.packageName,
-      target: resolveChoiceTarget(choice, projectRoot),
+      target: await resolveChoiceTarget(choice, projectRoot),
     });
   }
 

@@ -1,3 +1,4 @@
+import "../tests/deduplicate-notices.ts";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -38,7 +39,7 @@ import { devHarness } from "./vite-plugin.ts";
  * "the substitute is what loaded" a fact about the page rather than about the configuration.
  */
 /** A throwaway project with a Cell, a shim, and a substitute package the project's tree installs. */
-async function projectWithShim(): Promise<{ root: string; shimMarker: string; substitutePackageMarker: string }> {
+async function projectWithShim(importOnly = false): Promise<{ root: string; shimMarker: string; substitutePackageMarker: string }> {
   // Canonicalized, because this project is *served*: Vite refuses to serve any path that looks
   // like a Windows short name (`looksLikeWindowsShortNamePath`), before its allow list is even
   // consulted. On the GitHub Windows runner `os.tmpdir()` is `C:\Users\RUNNER~1\…`, so a raw
@@ -81,7 +82,7 @@ async function projectWithShim(): Promise<{ root: string; shimMarker: string; su
       name: "@probe/substitute",
       version: "1.0.0",
       type: "module",
-      main: "index.js",
+      ...(importOnly ? { exports: { ".": { import: "./index.js" }, "./standin": "./standin.js" } } : { main: "index.js" }),
     }),
     "utf8",
   );
@@ -90,6 +91,8 @@ async function projectWithShim(): Promise<{ root: string; shimMarker: string; su
     `export const SUBSTITUTE_PACKAGE_MARKER = ${JSON.stringify(substitutePackageMarker)};\nexport const QueryClient = class SubstitutePackageQueryClient {};\n`,
     "utf8",
   );
+
+  writeFileSync(join(root, "node_modules", "@probe", "substitute", "standin.js"), "export const marker = 'standin';");
 
   // And the package the *lock records*, installed at the version it records.
   //
@@ -592,8 +595,8 @@ describe("a declared substitute is the module the Cell loads", () => {
     expect(source).not.toMatch(/^throw 1;$/m);
   });
 
-  it("loads a named substitute package when the declaration names one", async () => {
-    const { root, substitutePackageMarker } = await projectWithShim();
+  it.each([false, true])("loads a named substitute package (import-only exports: %s)", async importOnly => {
+    const { root, substitutePackageMarker } = await projectWithShim(importOnly);
 
     // `@probe/substitute` is installed in this temp project's own tree (see `projectWithShim`), so
     // this exercises the resolving branch rather than the failing one.
@@ -654,6 +657,19 @@ describe("`real-runtime-only` cannot silently take the npm path", () => {
 });
 
 describe("a declaration that cannot be honoured fails loudly rather than resolving elsewhere", () => {
+  it.each(["@probe/substitute/standin", "@probe/substitute/missing", "@probe/missing"])(
+    "never substitutes a package root for %s", async resolvesTo => {
+      const { root } = await projectWithShim(true);
+      const { body, exportedFrom } = await loadedForSubstitutedImport(root, [{
+        packageName: "@tanstack/react-query", mode: "substitute", kind: "npm-package",
+        resolvesTo, justification: "fixture: a subpath or absent package",
+      }]);
+      expect(exportedFrom).toBeUndefined();
+      expect(body).toContain("throw new Error");
+      expect(body).toContain(resolvesTo);
+    }, 120_000,
+  );
+
   it("refuses a shim that is not there, instead of running the npm copy", async () => {
     const { root } = await projectWithShim();
 

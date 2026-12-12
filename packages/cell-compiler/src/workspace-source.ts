@@ -852,7 +852,7 @@ export type WorkspaceUsageState = "stated" | "unstated";
 
 export interface WorkspaceSourceAuditInput {
   /** The declared workspace graph. See the module's table for what its absence means. */
-  readonly workspace?: WorkspaceGraph;
+  readonly workspace?: WorkspaceGraph | WorkspaceGraphIndexResult;
   /** The decisions the artifact is compiled against. See the module's table. */
   readonly dependencies?: readonly DependencyDecision[];
   /** The module ids the cell's own source imports. */

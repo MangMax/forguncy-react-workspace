@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import type { ExtensionUploadPort, ForguncySyncPort } from "@forguncy-react-workspace/mcp-sync";
+import type { LibraryPort } from "./restore-extension.ts";
 import { sameDesignerProject } from "./designer-path.ts";
 import { exactExtensionVersion, readExtensionAssets } from "./extension-assets.ts";
 import { restoreExtension } from "./restore-extension.ts";
@@ -36,7 +36,7 @@ interface LibraryReleaseOptions {
   expectedProject: string;
   libraryId: string;
   replaceVersion?: string;
-  port: ForguncySyncPort & Partial<ExtensionUploadPort>;
+  port: LibraryPort;
   rebuild: () => Promise<void>;
 }
 
@@ -76,7 +76,6 @@ export async function releaseLibrary({ root, expectedProject, libraryId, replace
     }
     stage = "restore";
     const restored = await restoreExtension(root, libraryId, {
-      ...port,
       listFrontendLibraries: async request => {
         await status(!uploadAttempted);
         return port.listFrontendLibraries(request);

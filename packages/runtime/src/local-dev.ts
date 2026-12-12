@@ -506,7 +506,7 @@ export interface LocalDevExtensionSubstitute {
   readonly packageName: string;
   readonly mode: "substitute";
   readonly kind: LocalDevExtensionSubstituteKind;
-  /** What the substitute resolves to locally. */
+  /** A package root for npm-package, or a file for project-shim. Re-export subpaths from a shim. */
   readonly resolvesTo: string;
   /** Why this is an acceptable stand-in for local UI work. */
   readonly justification: string;

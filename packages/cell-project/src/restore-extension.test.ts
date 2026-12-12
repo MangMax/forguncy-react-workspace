@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,6 +11,7 @@ import type { ExtensionLibraryListing } from "@forguncy-react-workspace/core";
 import { FORGUNCY_SYNC_PORT_METHODS } from "@forguncy-react-workspace/mcp-sync";
 import { restoreExtension } from "./restore-extension.ts";
 import { releaseLibrary } from "./release-library.ts";
+import { releaseProject } from "./release.ts";
 
 const bundle = Buffer.from("globalThis.Widget = {};");
 const libraryId = "widget";
@@ -123,6 +124,44 @@ describe("verified library release", () => {
     };
     return { options, installed };
   }
+
+  it("preserves the class receiver through release, guarded ZIP upload, save and readback", async () => {
+    const { options, installed } = setup();
+    class LibraryDesigner {
+      #port = options.port;
+      getProjectSaveStatus() { return this.#port.getProjectSaveStatus(); }
+      listFrontendLibraries() { return this.#port.listFrontendLibraries(); }
+      saveProject() { return this.#port.saveProject(); }
+      uploadFrontendLibrary(...args: Parameters<typeof options.port.uploadFrontendLibrary>) {
+        return this.#port.uploadFrontendLibrary(...args);
+      }
+      readCellSource = options.port.readCellSource;
+      setCells = options.port.setCells;
+      checkProjectErrors = options.port.checkProjectErrors;
+      generatePageAsync = options.port.generatePageAsync;
+    }
+    const git = (...args: string[]) => execFileSync("git", ["-C", project, "-c", "user.name=Fixture",
+      "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
+      { encoding: "utf8", stdio: "pipe" }).trim();
+    git("init", "-b", "main");
+    git("remote", "add", "origin", project);
+    writeFileSync(join(project, "package.json"), JSON.stringify({
+      name: "library-release", private: true, scripts: { build: "node extensions/recipe.mjs" },
+    }));
+    writeFileSync(join(project, "package-lock.json"), '{"lockfileVersion":3,"packages":{"":{"name":"library-release"}}}');
+    writeFileSync(join(directory, declaration.source),
+      `import { writeFileSync } from "node:fs"; writeFileSync("extensions/widget.zip", Buffer.from("${zip.toString("base64")}", "base64"));`);
+    git("add", "package.json", "package-lock.json", "extensions");
+    git("commit", "-m", "Fixture");
+    const commit = git("rev-parse", "HEAD");
+    const result = await releaseProject({
+      root: project, expectedProject: options.expectedProject, branch: "main", remote: "origin", commit,
+      port: new LibraryDesigner(), library: { id: libraryId, script: "build" },
+    });
+    expect(result).toMatchObject({ verified: true, library: { uploadAttempted: true }, deployment: { commit } });
+    expect(options.port.saveProject).toHaveBeenCalledTimes(1);
+    expect(readFileSync(installed)).toEqual(zip);
+  }, 90_000);
 
   it("rebuilds a managed ZIP and checks the entire saved archive, including on a read-only retry", async () => {
     const { options } = setup();

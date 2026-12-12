@@ -33,15 +33,23 @@ export async function releaseProject(options: ReleaseSourceOptions & {
   const designerProject = designerPathIdentity(expectedProject);
   if (!designerProject) throw new Error("Supply an absolute --expected-project path.");
   return withReleaseSource(options, async ({ project, provenance, rebuild }) => {
+    const forwarded: Omit<ForguncySyncPort, "setCells"> = {
+      listFrontendLibraries: request => port.listFrontendLibraries(request),
+      readCellSource: request => port.readCellSource(request),
+      getProjectSaveStatus: request => port.getProjectSaveStatus(request),
+      saveProject: guard => port.saveProject(guard),
+      checkProjectErrors: () => port.checkProjectErrors(),
+      generatePageAsync: (request, guard) => port.generatePageAsync(request, guard),
+    };
     const designer = await designerEvidence(expectedProject, port);
     if (designer.block) throw new Error(designer.block);
     const receipt = { source: provenance, designerProject: expectedProject };
-    return withDeploymentLock(options, project, options.commit, async lock => {
-      const inspect = (target: DeploymentTarget) => inspectTarget({ ...options, target, candidate: options.commit }, lock);
+    return withDeploymentLock(options, project, provenance.commit, async lock => {
+      const inspect = (target: DeploymentTarget) => inspectTarget({ ...options, target, candidate: provenance.commit }, lock);
       async function checkTarget(target: DeploymentTarget) {
         const check = await inspect(target);
         const adopting = options.adoptExisting && (check.status === "unknown" ||
-          (check.status === "drift" && check.deployed && isAncestor(options.root, check.deployed.commit, options.commit)));
+          (check.status === "drift" && check.deployed && isAncestor(options.root, check.deployed.commit, provenance.commit)));
         if ((!check.allowed && !adopting) || (options.adoptExisting && check.actual === null)) {
           throw new Error("Deployment blocked: " + check.status + " for " + JSON.stringify(target) +
             (check.deployed ? " at " + check.deployed.branch + " " + check.deployed.commit : ""));
@@ -61,14 +69,14 @@ export async function releaseProject(options: ReleaseSourceOptions & {
       async function publish(check: Check, fingerprint: string) {
         await verifyLive(check, fingerprint);
         return recordDeployment(options, check, { schema: 1, target: check.target, designerProject: designerProject!,
-          repository: repositoryIdentity(options.root, options.remote), branch: options.branch, commit: options.commit,
+          repository: repositoryIdentity(options.root, options.remote), branch: options.branch, commit: provenance.commit,
           fingerprint, evidence: options.adoptExisting ? "matched-rebuild" : "verified-release" });
       }
       if (library) {
         const check = await checkTarget({ kind: "library", libraryId: library.id });
         const upload = port.uploadFrontendLibrary;
         const result = await releaseLibrary({ root: project, libraryId: library.id, expectedProject,
-          port: { ...port, ...(upload && { uploadFrontendLibrary: async (request, guard) => {
+          port: { ...forwarded, ...(upload && { uploadFrontendLibrary: async (request, guard) => {
             if (options.adoptExisting) throw new Error("Adoption requires an identical installed archive.");
             await verifyLive(check, check.actual);
             return upload.call(port, request, guard);
@@ -98,12 +106,15 @@ export async function releaseProject(options: ReleaseSourceOptions & {
         }
         return { ...receipt, verified: cells.length > 0, cells, mutated: [], uncertain: [] };
       }
-      const sync = await syncProject(build, { expectedProject, port: { ...port,
+      const fingerprints = new Map(build.report.cells.map(cell => [cell.cellId, cell.artifact?.fingerprint]));
+      const targetIds = new Map(targets.map(({ target, cellId }) => [JSON.stringify([target.pageName, target.cell]), cellId]));
+      const sync = await syncProject(build, { expectedProject, port: { ...forwarded,
         setCells: async (request, guard) => {
           for (const row of request.cells) {
-            const entry = targets.find(({target}) => target.pageName === request.pageName && target.cell === row.cell);
-            if (!entry) throw new Error("Unexpected deployment target.");
-            await verifyLive(checks.get(entry.cellId)!, checks.get(entry.cellId)!.actual);
+            const cellId = targetIds.get(JSON.stringify([request.pageName, row.cell]));
+            if (!cellId) throw new Error("Unexpected deployment target.");
+            const check = checks.get(cellId)!;
+            await verifyLive(check, check.actual);
           }
           return port.setCells(request, guard);
         }
@@ -114,7 +125,7 @@ export async function releaseProject(options: ReleaseSourceOptions & {
         const verified = !after.block && verifiedCell(cell) && !!cell.readBack?.actualFingerprint;
         const deployment = verified ? await publish(checks.get(cell.cellId)!, cell.readBack!.actualFingerprint!) : null;
         cells.push({ ...cell, verified, deployment,
-          fingerprint: build.report.cells.find(built => built.cellId === cell.cellId)?.artifact?.fingerprint ?? null });
+          fingerprint: fingerprints.get(cell.cellId) ?? null });
       }
       return { ...receipt, verified: !sync.designer.block && !after.block && cells.length > 0 && cells.every(cell => cell.verified),
         finalDesigner: after, cells, uncertain: sync.uncertain, mutated: sync.mutated };

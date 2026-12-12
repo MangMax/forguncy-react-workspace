@@ -6,6 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 
+import { normalizeCommit } from "./deployment-ledger.ts";
+
 const execute = promisify(execFile);
 
 async function git(cwd: string, ...args: string[]) {
@@ -34,9 +36,9 @@ export async function withReleaseSource<T>(options: ReleaseSourceOptions, run: (
   provenance: { remote: string; repository: string; branch: string; branchHead: string; commit: string; projectPath: string; lockfile: string; lockSha256: string; nodeVersion: string; packageManager: PackageManager; packageManagerVersion: string };
   rebuild: (script: string) => Promise<void>;
 }) => Promise<T>): Promise<T> {
-  const { remote, branch, commit } = options;
+  const { remote, branch } = options;
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(remote)) throw new Error("Supply a configured Git remote name.");
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(commit)) throw new Error("Supply a full source commit SHA.");
+  const commit = normalizeCommit(options.commit);
   const sourceRoot = await realpath(options.root);
   const repositoryRoot = await realpath(await git(sourceRoot, "rev-parse", "--show-toplevel"));
   await git(sourceRoot, "check-ref-format", `refs/heads/${branch}`);
@@ -91,7 +93,7 @@ export async function withReleaseSource<T>(options: ReleaseSourceOptions, run: (
     }
     return await run({
       project,
-      provenance: { remote, repository, branch, branchHead, commit: commit.toLowerCase(), projectPath: projectPath || ".", lockfile: relative(top, lock), lockSha256, nodeVersion: process.version, packageManager: manager, packageManagerVersion },
+      provenance: { remote, repository, branch, branchHead, commit, projectPath: projectPath || ".", lockfile: relative(top, lock), lockSha256, nodeVersion: process.version, packageManager: manager, packageManagerVersion },
       async rebuild(script) {
         if (!/^[a-z0-9][a-z0-9:_-]*$/i.test(script)) throw new Error("Invalid package script name.");
         await runPackageManager(project, manager, ["run", script]);
