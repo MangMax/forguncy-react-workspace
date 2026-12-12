@@ -63,79 +63,98 @@ import { designerPathIdentity } from "./designer-path.ts";
 
 const QUICKSTART = "Quickstart (two-file example): https://github.com/MangMax/forguncy-react-workspace#试用全局-cli";
 
+// A null placeholder marks a boolean flag. Command membership also drives --help.
+const OPTIONS = {
+  project: "dir", out: "dir", port: "module", endpoint: "MCP URL", "timeout-ms": "100-10000",
+  "expected-project": "absolute path", asset: "id", "user-file": "UserFile directory",
+  library: "id", "replace-version": "installed-version", "build-script": "script",
+  branch: "branch", remote: "name", commit: "full-sha", message: "commit message", source: "repo-relative file",
+  overwrite: "policy", "on-transport-failure": "stop|continue", "on-failed-run": "stop|continue",
+  json: null, restore: null, "restore-all": null, "adopt-existing": null, help: null,
+} as const;
+
+type Option = keyof typeof OPTIONS;
+interface Command {
+  required?: readonly Option[];
+  optional?: readonly Option[];
+  description: string;
+}
+
+const projectOptions = ["project", "json"] as const;
+const syncOptions = [...projectOptions, "user-file", "overwrite", "restore", "restore-all"] as const;
+const releaseOptions = [...projectOptions, "remote", "library", "build-script", "replace-version", "user-file"] as const;
+const commands: Readonly<Record<string, Command>> = {
+  "designer inspect": {
+    optional: ["endpoint", "expected-project", "timeout-ms", "json"],
+    description: "Read-only. Use an exact MCP URL or discover Windows listeners. Exit 0 requires one verified project match.",
+  },
+  init: { optional: ["project"], description: "Create App.tsx and forguncy.config.mjs in a new Cell project." },
+  "init-page-runtime": {
+    required: ["project"],
+    description: "Scaffold a multi-entry frontend extension and Cell adapters in an empty directory. Run npm install and npm run build there.",
+  },
+  "install-skill": { optional: ["project"], description: "Install all three Forguncy Agent Skills in the project's .agents/skills directory." },
+  "restore-extension": {
+    required: ["library", "port"], optional: [...projectOptions, "replace-version"],
+    description: "Restore a managed ZIP. Replacement requires the observed installed version.",
+  },
+  "record-static": { required: ["asset"], optional: projectOptions, description: "Record the files under assets/<id>/dist." },
+  "plan-static": { optional: [...projectOptions, "user-file"], description: "Compare recorded files with the build and optional deployment." },
+  "deploy-static": {
+    required: ["asset", "user-file"], optional: projectOptions,
+    description: "Install a verified immutable version under UserFile/fgc-cell/assets/<id>/<version>.",
+  },
+  "inspect-deployment": {
+    required: ["expected-project", "port"], optional: [...projectOptions, "remote", "commit", "library"],
+    description: "Inspect live targets using the worktree configuration or the selected commit's configuration.",
+  },
+  deliver: {
+    required: ["branch", "message", "source", "expected-project", "port"], optional: releaseOptions,
+    description: "Publish selected files before verified release. Repeat --source for each repository-relative file.",
+  },
+  release: {
+    required: ["branch", "commit", "expected-project", "port"], optional: [...releaseOptions, "adopt-existing"],
+    description: "Rebuild from the remote branch in a clean checkout and verify Designer read-back. --adopt-existing records a matching rebuild without modifying the Designer.",
+  },
+  build: { optional: [...projectOptions, "out"], description: "Compile every Cell and write artifacts and a manifest locally." },
+  plan: {
+    optional: [...syncOptions, "port"],
+    description: "Report what sync would do. With --port, read the designer project, libraries and targets without writing.",
+  },
+  sync: {
+    required: ["port"], optional: [...syncOptions, "on-transport-failure", "on-failed-run"],
+    description: "Write compiled Cells, save if needed and generate a page locator. Divergent designer edits are refused by default.",
+  },
+};
+
+function optionUsage(name: Option): string {
+  return OPTIONS[name] === null ? `--${name}` : `--${name} <${OPTIONS[name]}>`;
+}
+
 const USAGE = `fgc-cell — build, inspect and sync a Forguncy React Cell project.
 
 ${QUICKSTART}
 
-  fgc-cell designer inspect [--endpoint <MCP URL>] [--expected-project <absolute path>]
-                            [--timeout-ms <100-10000>] [--json]
-      Identify a designer without a Cell project or port module. Give an exact MCP URL,
-      or on Windows discover listeners of running Forguncy processes. Read-only.
-      Exit 0 means exactly one verified match for --expected-project. The report
-      includes the reason whenever the target could not be selected.
+${Object.entries(commands).map(([name, command]) => {
+  const args = [
+    ...(command.required ?? []).map(optionUsage),
+    ...(command.optional ?? []).map(key => `[${optionUsage(key)}]`),
+  ];
+  let line = "  fgc-cell " + name;
+  for (const arg of args) {
+    line += (line.length - line.lastIndexOf("\n") + arg.length > 98 ? "\n      " : " ") + arg;
+  }
+  return line + "\n      " + command.description;
+}).join("\n\n")}
 
-  fgc-cell init [--project <dir>]
-      Create App.tsx and forguncy.config.mjs in a new Cell project.
-
-  fgc-cell init-page-runtime --project <empty-dir>
-      Scaffold an optional multi-entry frontend extension and thin Cell adapters.
-      Run npm install and npm run build in the new directory. Local files only.
-
-  fgc-cell restore-extension --library <id> --port <module> [--replace-version <installed-version>] [--project <dir>] [--json]
-      Restore a repository-managed ZIP. Replacement requires the observed installed version.
-
-  fgc-cell record-static --asset <id> [--project <dir>] [--json]
-      Record the files of a built asset under assets/<id>/dist.
-  fgc-cell plan-static [--user-file <UserFile directory>] [--project <dir>] [--json]
-      Compare recorded files with the build and optionally the deployed version.
-  fgc-cell deploy-static --asset <id> --user-file <UserFile directory> [--project <dir>] [--json]
-      Install a verified immutable version under UserFile/fgc-cell/assets/<id>/<version>.
-  --user-file <dir>       plan and sync: inspect the selected designer project's UserFile directory.
-
-  fgc-cell install-skill [--project <dir>]
-      Install all three Forguncy Agent Skills in the project's .agents/skills directory.
-
-  fgc-cell inspect-deployment --expected-project <absolute path> --port <module>
-                   [--remote <name>] [--commit <full-sha>] [--project <dir>] [--library <id>] [--json]
-      Inspect the live target and its recorded release against worktree HEAD or the selected commit.
-
-  fgc-cell deliver --branch <branch> --message <commit message> --source <repo-relative file> [--source <file> ...]
-                   --expected-project <absolute path> --port <module> [same project and artifact options as release]
-      Publish selected worktree files to the remote branch before verified release.
-
-  fgc-cell release --branch <branch> --commit <full-sha> --expected-project <absolute path>
-                   --port <module> [--remote <name>] [--project <dir>] [--user-file <dir>] [--json]
-                   [--library <managed-id> --build-script <script> [--replace-version <old>]] [--adopt-existing]
-      Fetch the branch (default remote: origin), install locked dependencies in a clean checkout,
-      and verify the selected library or declared Cells against designer read-back.
-      --adopt-existing records a matching rebuild for existing artifacts without modifying the Designer.
-
-  fgc-cell build  [--project <dir>] [--out <dir>] [--json]
-      Compile every declared Cell and write the artifacts + manifest under --out
-      (default: .fgc/build). Makes no remote call.
-
-  fgc-cell plan   [--project <dir>] [--port <module>] [--overwrite <policy>]
-                  [--restore | --restore-all] [--json]
-      Report what a sync would do. Without --port all checks run locally. With --port,
-      the project identity, save status, extension listing and targets are read-only.
-      --restore/--restore-all plan the same overwrite a sync under those flags would perform.
-
-  fgc-cell sync   --port <module> [--project <dir>] [--on-transport-failure <stop|continue>]
-                  [--on-failed-run <stop|continue>] [--restore | --restore-all] [--json]
-      Write the compiled Cells through the supplied port, save if needed, and generate
-      a page locator. The command requires an explicit port and never starts a designer.
-      By default a target that diverged from the
-      repository declaration — edited code, or an edited declared binding — is REFUSED and
-      reported field by field. --restore overwrites the declared bindings from the repository
-      but preserves the eventHandlers command body; --restore-all additionally clears that body.
-
-  --overwrite <policy>   preserve-designer-edits (default) | force. Applies to plan and sync;
-                         mutually exclusive with --restore/--restore-all.
-  --restore              overwrite declared bindings from the repo, keep event command bodies.
-  --restore-all          overwrite declared bindings and clear event command bodies.
   --project <dir>        Project root. Defaults to the current directory.
-  --out <dir>            build: output directory. Defaults to .fgc/build.
-  --json                 Print the machine-readable report instead of the prose one.
+  --out <dir>            Build output. Defaults to .fgc/build.
+  --remote <name>        Git remote. Defaults to origin.
+  --library <id>         For deliver/release, requires --build-script and excludes --user-file.
+  --overwrite <policy>   preserve-designer-edits (default) | force. Mutually exclusive with restore flags.
+  --restore              Restore declared bindings and keep event command bodies.
+  --restore-all          Restore declared bindings and clear event command bodies.
+  --json                 Print a machine-readable report.
   -h, --help             Print this usage. Works after the subcommand too.
 
 A --port module exports a ForguncySyncPort as its default export or as \`port\`.
@@ -146,30 +165,6 @@ interface ParsedArguments {
   readonly options: Readonly<Record<string, string | boolean>>;
   readonly sources: readonly string[];
 }
-
-const BOOLEAN_OPTIONS = new Set(["json", "restore", "restore-all", "adopt-existing", "help"]);
-const VALUE_OPTIONS = new Set(["asset", "user-file", "library", "replace-version", "project", "out", "port", "overwrite", "on-transport-failure", "on-failed-run", "branch", "commit", "source", "message", "remote", "build-script", "endpoint", "expected-project", "timeout-ms"]);
-
-/**
- * The options each verb actually reads. An option another verb owns is refused rather than
- * silently ignored: `--out` on `sync` would otherwise exit 0 while writing nothing where the
- * caller asked, which is the same fail-open shape as a misspelt flag — with a valid spelling.
- */
-const COMMAND_OPTIONS: Readonly<Record<string, ReadonlySet<string>>> = {
-  "designer inspect": new Set(["endpoint", "expected-project", "timeout-ms", "json", "help"]),
-  init: new Set(["project", "help"]),
-  "init-page-runtime": new Set(["project", "help"]),
-  "restore-extension": new Set(["library", "replace-version", "port", "project", "json", "help"]),
-  "record-static": new Set(["project", "asset", "json", "help"]),
-  "plan-static": new Set(["project", "user-file", "json", "help"]),
-  "deploy-static": new Set(["project", "asset", "user-file", "json", "help"]),
-  build: new Set(["project", "out", "json", "help"]),
-  plan: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "json", "help"]),
-  deliver: new Set(["project", "branch", "source", "message", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "help"]),
-  release: new Set(["project", "branch", "commit", "remote", "build-script", "library", "replace-version", "expected-project", "port", "json", "user-file", "adopt-existing", "help"]),
-  "inspect-deployment": new Set(["project", "commit", "remote", "library", "expected-project", "port", "json", "help"]),
-  sync: new Set(["project", "port", "user-file", "overwrite", "restore", "restore-all", "on-transport-failure", "on-failed-run", "json", "help"]),
-};
 
 class UsageError extends Error {
   readonly code = "usage-error";
@@ -202,10 +197,10 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
     const equalsAt = body.indexOf("=");
     const name = equalsAt === -1 ? body : body.slice(0, equalsAt);
     const inline = equalsAt === -1 ? undefined : body.slice(equalsAt + 1);
-    if (name === "" || (!BOOLEAN_OPTIONS.has(name) && !VALUE_OPTIONS.has(name))) {
-      throw new UsageError(`Unknown option "--${name}". Known options: ${[...BOOLEAN_OPTIONS, ...VALUE_OPTIONS].map(option => `--${option}`).join(", ")}.`);
+    if (!Object.hasOwn(OPTIONS, name)) {
+      throw new UsageError(`Unknown option "--${name}". Known options: ${Object.keys(OPTIONS).map(option => `--${option}`).join(", ")}.`);
     }
-    if (BOOLEAN_OPTIONS.has(name)) {
+    if (OPTIONS[name as Option] === null) {
       if (inline !== undefined && inline !== "true" && inline !== "false") {
         throw new UsageError(`--${name} accepts only "true" or "false"; received ${JSON.stringify(inline)}.`);
       }
@@ -229,16 +224,16 @@ function parseArguments(argv: readonly string[]): ParsedArguments {
 
 /** Refuses options the command never reads, naming the ones it does. */
 function enforceCommandOptions(command: string, options: ParsedArguments["options"]): void {
-  const allowed = COMMAND_OPTIONS[command];
-  if (allowed === undefined) {
-    return;
-  }
+  if (!Object.hasOwn(commands, command)) return;
+  const { required = [], optional = [] } = commands[command]!;
+  const allowed = new Set<string>([...required, ...optional, "help"]);
   const refused = Object.keys(options).filter(name => !allowed.has(name));
   if (refused.length > 0) {
     throw new UsageError(
       `"${command}" does not accept ${refused.map(name => `--${name}`).join(", ")}. Its options: ${[...allowed].filter(name => name !== "help").map(name => `--${name}`).join(", ")}.`,
     );
   }
+  for (const name of required) requireValue(options, name);
 }
 
 function requireValue(options: ParsedArguments["options"], name: string): string {
@@ -459,7 +454,6 @@ function requireValueProject(options: ParsedArguments["options"]): string {
 }
 
 async function runInit(options: ParsedArguments["options"]): Promise<number> {
-  enforceCommandOptions("init", options);
   const project = resolve(requireValueProject(options));
   await mkdir(project, { recursive: true });
   const entries = await readdir(project);
@@ -484,7 +478,6 @@ async function runInit(options: ParsedArguments["options"]): Promise<number> {
 }
 
 async function initPageRuntime(options: ParsedArguments["options"]): Promise<number> {
-  if (typeof options.project !== "string") throw new UsageError("init-page-runtime requires --project <empty-dir>.");
   const root = resolve(requireValueProject(options));
   const resources = await specialistFiles();
   const skill = "skills/forguncy-frontend-library/";
@@ -509,9 +502,6 @@ async function initPageRuntime(options: ParsedArguments["options"]): Promise<num
 }
 
 async function runInstallSkill(options: ParsedArguments["options"]): Promise<number> {
-  if (Object.keys(options).some(name => name !== "project")) {
-    throw new UsageError("install-skill accepts only --project <dir>.");
-  }
   const project = requireValueProject(options);
   const pending: { target: string; source: Buffer }[] = [];
   const files = new Map<string, Buffer>();
@@ -584,20 +574,18 @@ async function main(argv: readonly string[]): Promise<number> {
       process.stdout.write(USAGE);
       return 0;
     }
+    if (parsed.command !== undefined) enforceCommandOptions(parsed.command, parsed.options);
     switch (parsed.command) {
       case "designer inspect":
-        enforceCommandOptions(parsed.command, parsed.options);
         return await runDesignerInspect(parsed.options);
       case "init":
         return await runInit(parsed.options);
       case "init-page-runtime":
-        enforceCommandOptions(parsed.command, parsed.options);
         return await initPageRuntime(parsed.options);
       case "record-static":
       case "plan-static":
       case "deploy-static": {
         const { command, options } = parsed;
-        enforceCommandOptions(command, options);
         const root = resolve(requireValueProject(options));
         let rows;
         if (command === "plan-static") {
@@ -615,7 +603,6 @@ async function main(argv: readonly string[]): Promise<number> {
       }
       case "inspect-deployment": {
         const { command, options } = parsed;
-        enforceCommandOptions(command, options);
         const root = resolve(requireValueProject(options));
         const expectedProject = requireValue(options, "expected-project");
         const port = await loadPort(requireValue(options, "port"), root);
@@ -631,7 +618,6 @@ async function main(argv: readonly string[]): Promise<number> {
       case "deliver":
       case "release": {
         const { options, command } = parsed;
-        enforceCommandOptions(command, options);
         const root = resolve(requireValueProject(options));
         const branch = requireValue(options, "branch");
         if (/^(?:fgc-deployments|fgc-deployment-locks)(?:\/|$)/.test(branch)) {
@@ -672,7 +658,6 @@ async function main(argv: readonly string[]): Promise<number> {
         }
       }
       case "restore-extension": {
-        enforceCommandOptions("restore-extension", parsed.options);
         const root = resolve(requireValueProject(parsed.options));
         const libraryId = requireValue(parsed.options, "library");
         const port = await loadPort(requireValue(parsed.options, "port"), root);
@@ -686,13 +671,10 @@ async function main(argv: readonly string[]): Promise<number> {
       case "install-skill":
         return await runInstallSkill(parsed.options);
       case "build":
-        enforceCommandOptions("build", parsed.options);
         return await runBuild(parsed.options);
       case "plan":
-        enforceCommandOptions("plan", parsed.options);
         return await runPlan(parsed.options);
       case "sync":
-        enforceCommandOptions("sync", parsed.options);
         return await runSync(parsed.options);
       case undefined:
         process.stderr.write(USAGE);

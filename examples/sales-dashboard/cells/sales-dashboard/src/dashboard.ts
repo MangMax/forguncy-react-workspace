@@ -44,6 +44,11 @@ export interface SalesRow {
   readonly 满意度: number;
 }
 
+export function salesErrorMessage(error: unknown): string {
+  const message = error && typeof error === "object" && "message" in error ? error.message : error;
+  return typeof message === "string" && message.trim() ? message : "暂时无法读取销售数据，请稍后重试。";
+}
+
 /** 读页面声明的 `Sales` 数据源（销售明细全表）。 */
 export function useSalesRows(): {
   readonly rows: readonly SalesRow[];

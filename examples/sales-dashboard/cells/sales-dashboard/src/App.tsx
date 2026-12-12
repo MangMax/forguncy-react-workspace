@@ -17,6 +17,7 @@ import {
   mayReadDashboard,
   readAccentColor,
   readTitle,
+  salesErrorMessage,
   summarize,
   useSalesRows,
 } from "./dashboard.ts";
@@ -64,7 +65,7 @@ export function App() {
       <div style={{ ...shellStyle, display: "grid", placeItems: "center", minHeight: 320 }}>
         <div role="alert" style={{ textAlign: "center" }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: "#e6e1d8" }}>数据加载失败</div>
-          <div style={{ fontSize: 12.5, color: "#8b93a1", marginTop: 8 }}>{String(error)}</div>
+          <div style={{ fontSize: 12.5, color: "#8b93a1", marginTop: 8 }}>{salesErrorMessage(error)}</div>
         </div>
       </div>
     );
