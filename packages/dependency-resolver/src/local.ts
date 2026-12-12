@@ -62,6 +62,7 @@
 export * from "./lock-store.ts";
 export * from "./decision-conformance.ts";
 export * from "./install-graph.ts";
+export { locatePackage } from "./package-locator.ts";
 export * from "./decision-recording.ts";
 // The probe fingerprint's composer (#157), now that its declared inputs are a leaf module. It
 // reaches `probe/fingerprint.ts` and `probe/build-configuration.ts` and no bundler, which is what

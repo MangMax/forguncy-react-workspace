@@ -89,8 +89,8 @@
  */
 
 import { existsSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, isAbsolute, join } from "node:path";
+import { locatePackage } from "@forguncy-react-workspace/dependency-resolver/local";
+import { isAbsolute, join } from "node:path";
 
 import { extensionMappingForPackage } from "@forguncy-react-workspace/core";
 import type { ExtensionExternalMapping } from "@forguncy-react-workspace/core";
@@ -164,77 +164,6 @@ export class ExtensionSubstituteError extends Error {
   }
 }
 
-/**
- * Resolve an installed package's directory, as the *importing project* would resolve it.
- *
- * `projectRoot` decides the resolution scope, and what that does and does not guarantee is worth
- * stating precisely because the first draft of this comment overclaimed it. `createRequire` on the
- * project's own `package.json` walks *up* from there, so:
- *
- * - a package in the project's own `node_modules` resolves to the project's copy, which is the
- *   common case for a real project and the one the error message below is written for;
- * - a *hoisted* copy above the project also resolves — measured, not hypothesised: a nonexistent
- *   root under a workspace's parent still resolves `@tanstack/query-core` through the workspace
- *   root's `.pnpm` store. That is node's own answer to "what would this project import", so it is
- *   the right answer for a dev server, and it is *not* a claim that the copy is unique to the
- *   project. A project that needs its own copy must install it where its scope finds it first.
- *
- * Two attempts, and the second is not a nicety: `<package>/package.json` is only resolvable when the
- * package's `exports` map declares that subpath — `@tanstack/query-core` does, but a package that
- * publishes `exports` without it answers `ERR_PACKAGE_PATH_NOT_EXPORTED`. So the second attempt
- * resolves the package's *entry* and walks up from it to the nearest directory whose manifest names
- * the package, which is the only way to find the root when the entry sits in a build subdirectory
- * (`build/modern/index.cjs`).
- *
- * That walk-up is `dependency-resolver`'s `nearestNamedManifest`, arrived at independently and for
- * the same reason: `dirname(entry)` is right only for a flat package, and using it otherwise would
- * hand back `…/build/modern` as if it were the package — resolving an id to a directory that is not
- * the package is worse than reporting the declaration unhonourable, which is what `undefined`
- * becomes at the call site.
- *
- * Not shared with that package: it is async and wants the manifest's *version*, while this is
- * synchronous (it runs inside a resolver hook) and wants only the directory.
- */
-function resolvePackageDirectory(projectRoot: string, packageName: string): string | undefined {
-  const require = createRequire(join(projectRoot, "package.json"));
-
-  try {
-    return dirname(require.resolve(`${packageName}/package.json`));
-  } catch {
-    // Falls through to the entry, which is the form that resolves regardless of an exports map.
-  }
-
-  let entry: string;
-  try {
-    entry = require.resolve(packageName);
-  } catch {
-    return undefined;
-  }
-  if (!isAbsolute(entry)) {
-    return undefined;
-  }
-
-  let directory = dirname(entry);
-  for (;;) {
-    const manifestPath = join(directory, "package.json");
-    if (existsSync(manifestPath)) {
-      try {
-        const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { name?: unknown };
-        if (manifest.name === packageName) {
-          return directory;
-        }
-      } catch {
-        // Unreadable or not JSON: this directory contributes nothing and the walk continues.
-      }
-    }
-    const parent = dirname(directory);
-    if (parent === directory) {
-      return undefined;
-    }
-    directory = parent;
-  }
-}
-
 /** Whether a declared shim is a file that exists, so the declaration is checked and not trusted. */
 function shimIsReadable(path: string): boolean {
   if (!existsSync(path)) return false;
@@ -254,10 +183,10 @@ function shimIsReadable(path: string): boolean {
  * installs (resolved from the project root, so it is the project's copy), while `project-shim`
  * names a file the project supplies *instead of* a package.
  */
-export function resolveChoiceTarget(
+export async function resolveChoiceTarget(
   choice: LocalDevExtensionChoice,
   projectRoot: string,
-): ExtensionSubstitutionTarget {
+): Promise<ExtensionSubstitutionTarget> {
   if (choice.mode === "real-runtime-only") {
     // Never an npm copy. The branch's whole content is that the local loop does not exercise this
     // dependency, and the project's own `consequence` is what the generated module repeats.
@@ -279,13 +208,16 @@ export function resolveChoiceTarget(
         };
   }
 
-  const directory = resolvePackageDirectory(projectRoot, resolvesTo);
-  return directory === undefined
+  const location = await locatePackage(join(projectRoot, "package.json"), resolvesTo);
+  if (location.outcome === "failed" && location.reason !== "not-installed") {
+    return { kind: "unavailable", reason: `Cannot locate the declared substitute "${resolvesTo}": ${location.reason}.` };
+  }
+  return location.outcome === "failed"
     ? {
         kind: "unavailable",
         reason: `The project declared "${resolvesTo}" as the local substitute for this dependency, and that package is not installed in the project's own tree. Install it, correct \`resolvesTo\`, or record the \`real-runtime-only\` branch instead — resolving the original package instead would run a module the declaration does not name.`,
       }
-    : { kind: "package", directory };
+    : { kind: "package", directory: location.package.directory };
 }
 
 /**
@@ -330,12 +262,12 @@ export function resolveChoiceTarget(
  * fall back to the built-in one and reintroduce the refusal silently. A caller with no registry
  * passes `[]` — a project that declared no rows — rather than omitting the argument.
  */
-export function extensionSubstitutions(
+export async function extensionSubstitutions(
   choices: readonly LocalDevExtensionChoice[],
   projectRoot: string,
   unmatched: readonly string[],
   mappings: readonly ExtensionExternalMapping[],
-): readonly ExtensionSubstitution[] {
+): Promise<readonly ExtensionSubstitution[]> {
   const substitutions: ExtensionSubstitution[] = [];
   const unmatchedPackages = new Set(unmatched);
 
@@ -361,7 +293,7 @@ export function extensionSubstitutions(
     substitutions.push({
       moduleId: choice.packageName,
       packageName: choice.packageName,
-      target: resolveChoiceTarget(choice, projectRoot),
+      target: await resolveChoiceTarget(choice, projectRoot),
     });
   }
 

@@ -38,7 +38,7 @@ import { devHarness } from "./vite-plugin.ts";
  * "the substitute is what loaded" a fact about the page rather than about the configuration.
  */
 /** A throwaway project with a Cell, a shim, and a substitute package the project's tree installs. */
-async function projectWithShim(): Promise<{ root: string; shimMarker: string; substitutePackageMarker: string }> {
+async function projectWithShim(importOnly = false): Promise<{ root: string; shimMarker: string; substitutePackageMarker: string }> {
   // Canonicalized, because this project is *served*: Vite refuses to serve any path that looks
   // like a Windows short name (`looksLikeWindowsShortNamePath`), before its allow list is even
   // consulted. On the GitHub Windows runner `os.tmpdir()` is `C:\Users\RUNNER~1\…`, so a raw
@@ -81,7 +81,7 @@ async function projectWithShim(): Promise<{ root: string; shimMarker: string; su
       name: "@probe/substitute",
       version: "1.0.0",
       type: "module",
-      main: "index.js",
+      ...(importOnly ? { exports: { ".": { import: "./index.js" } } } : { main: "index.js" }),
     }),
     "utf8",
   );
@@ -592,8 +592,8 @@ describe("a declared substitute is the module the Cell loads", () => {
     expect(source).not.toMatch(/^throw 1;$/m);
   });
 
-  it("loads a named substitute package when the declaration names one", async () => {
-    const { root, substitutePackageMarker } = await projectWithShim();
+  it.each([false, true])("loads a named substitute package (import-only exports: %s)", async importOnly => {
+    const { root, substitutePackageMarker } = await projectWithShim(importOnly);
 
     // `@probe/substitute` is installed in this temp project's own tree (see `projectWithShim`), so
     // this exercises the resolving branch rather than the failing one.

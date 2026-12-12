@@ -8,7 +8,7 @@ import { isExtensionLibraryId, loadForguncyConfig } from "@forguncy-react-worksp
 import { resolveCellSyncTargets } from "@forguncy-react-workspace/mcp-sync";
 import type { ForguncySyncPort } from "@forguncy-react-workspace/mcp-sync";
 
-import { inspectTarget } from "./deployment-ledger.ts";
+import { inspectTarget, normalizeCommit } from "./deployment-ledger.ts";
 import type { DeploymentTarget } from "./deployment-ledger.ts";
 import { designerPathIdentity, sameDesignerProject } from "./designer-path.ts";
 
@@ -68,8 +68,8 @@ export async function inspectDeployment(options: {
 }) {
   const { root, remote, expectedProject, port } = options;
   if (!designerPathIdentity(expectedProject)) throw new Error("Supply an absolute --expected-project path.");
-  if (options.commit && !/^(?:[\da-f]{40}|[\da-f]{64})$/i.test(options.commit)) throw new Error("Supply a full --commit SHA or omit it to inspect worktree HEAD.");
-  const candidate = await git(root, "rev-parse", "--verify", (options.commit ?? "HEAD") + "^{commit}");
+  const revision = options.commit === undefined ? "HEAD" : normalizeCommit(options.commit);
+  const candidate = await git(root, "rev-parse", "--verify", revision + "^{commit}");
   const rows = [];
   const refs = new Map<string, string[] | null>();
   const configurationSource = options.library !== undefined ? "library" : options.commit ? "commit" : "worktree";

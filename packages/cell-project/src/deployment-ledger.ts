@@ -24,6 +24,11 @@ interface LedgerOptions {
   expectedProject: string;
 }
 const oid = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+export function normalizeCommit(value: string) {
+  const commit = value.toLowerCase();
+  if (!oid.test(commit)) throw new Error("Supply a full source commit SHA.");
+  return commit;
+}
 const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 function stable(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) =>

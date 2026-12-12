@@ -123,9 +123,20 @@ describe("worktree-aware plan and sync", () => {
       const options = { root, remote: "origin", branch: "main", expectedProject, port, commit };
       await expect(releaseProject({ ...options, commit: git(root, "rev-parse", "HEAD") })).rejects.toThrow("not reachable");
       expect(port.setCells).not.toHaveBeenCalled();
-      const receipt = await releaseProject(options);
+      class InstancePort {
+        #delegate = port;
+        listFrontendLibraries() { return this.#delegate.listFrontendLibraries(); }
+        readCellSource() { return this.#delegate.readCellSource(); }
+        getProjectSaveStatus() { return this.#delegate.getProjectSaveStatus(); }
+        setCells(...args: Parameters<ForguncySyncPort["setCells"]>) { return this.#delegate.setCells(...args); }
+        saveProject() { return this.#delegate.saveProject(); }
+        checkProjectErrors() { return this.#delegate.checkProjectErrors(); }
+        generatePageAsync() { return this.#delegate.generatePageAsync(); }
+      }
+      await expect(releaseProject({ ...options, commit: commit.slice(0, 12) })).rejects.toThrow(/full/);
+      const receipt = await releaseProject({ ...options, port: new InstancePort(), commit: commit.toUpperCase() });
       expect(receipt, JSON.stringify(receipt)).toMatchObject({ verified: true, source: { commit, branchHead: commit, packageManager: "npm" },
-        cells: [{ cellId: "mobile", verified: true, fingerprint: expect.any(String) }] });
+        cells: [{ cellId: "mobile", verified: true, deployment: { commit }, fingerprint: expect.any(String) }] });
       expect(state.target.kind).toBe("react-cell");
       port.generatePageAsync.mockImplementationOnce(async () => {
         if (state.target.kind === "react-cell") state.target = { ...state.target, frontendLibraries: [{ libraryId: "wrong" }] };

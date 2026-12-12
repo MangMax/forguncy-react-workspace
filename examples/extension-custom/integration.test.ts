@@ -638,7 +638,7 @@ describe("#87 chain, stage 2: the dev harness resolves the same package from the
     await recordExtensionDecision(root);
     const registry = await loadForguncyConfig({ root });
 
-    const substitutions = extensionSubstitutions(
+    const substitutions = await extensionSubstitutions(
       [
         {
           packageName: CHART_KIT.packageName,

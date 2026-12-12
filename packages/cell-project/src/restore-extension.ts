@@ -6,8 +6,10 @@ import type { ExtensionUploadPort, ForguncySyncPort } from "@forguncy-react-work
 import { readExtensionAssets } from "./extension-assets.ts";
 import { assetCatalogProblem } from "./extension-asset-status.ts";
 
+export type LibraryPort = Pick<ForguncySyncPort, "listFrontendLibraries" | "getProjectSaveStatus" | "saveProject"> & Partial<ExtensionUploadPort>;
+
 export async function restoreExtension(
-  root: string, libraryId: string, port: ForguncySyncPort & Partial<ExtensionUploadPort>, replaceVersion?: string,
+  root: string, libraryId: string, port: LibraryPort, replaceVersion?: string,
 ) {
   const asset = readExtensionAssets(root).find(row => row.libraryId === libraryId);
   if (!asset || asset.ownership !== "managed") throw new Error(`No managed ZIP declared for ${libraryId}.`);

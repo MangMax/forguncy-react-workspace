@@ -141,7 +141,7 @@ export async function auditServerStart(input: ServerStartAuditInput): Promise<Se
   // choice naming a package the extension table does not intercept is a configuration error the
   // reader can fix, and reporting it at startup puts it beside the other startup findings
   // instead of inside whichever module import happened to be first.
-  const substitutions = extensionSubstitutions(
+  const substitutions = await extensionSubstitutions(
     input.extensionChoices ?? [],
     registry.root,
     unmatchedExtensionChoicePackages(audit),
