@@ -40,7 +40,7 @@ export async function deliverSource({ root, remote, branch, message, files }: De
   const repo = (await git(root, ["rev-parse", "--show-toplevel"])).trimEnd();
   const ref = "refs/heads/" + branch;
   await git(repo, ["check-ref-format", ref]);
-  const repository = verifyPushDestination({ root: repo, remote });
+  const { repository } = verifyPushDestination({ root: repo, remote });
   const deliveryRef = "refs/fgc-delivery/" + randomUUID();
   const temp = await mkdtemp(join(tmpdir(), "fgc-deliver-"));
   const index = join(temp, "index");
@@ -84,11 +84,13 @@ export async function deliverSource({ root, remote, branch, message, files }: De
       throw new Error("A commit hook changed the selected source. Review its changes in the authoring worktree before retrying.");
     }
     const commit = (await git(checkout, ["rev-parse", "HEAD"])).trim();
-    if (verifyPushDestination({ root: checkout, remote }) !== repository) {
+    // Hooks run in the checkout. Resolve relative local URLs against the original repository.
+    const destination = verifyPushDestination({ root: checkout, remote }, repo);
+    if (destination.repository !== repository) {
       throw new Error("Git destination changed during source delivery.");
     }
     try {
-      await git(checkout, ["push", "--no-follow-tags", remote, commit + ":" + ref]);
+      await git(checkout, ["push", "--no-follow-tags", destination.pushTo, commit + ":" + ref]);
     } catch (cause) {
       throw new Error(`Push to ${remote}/${branch} was not confirmed (${commit}). Check branch protection, concurrent updates and access, then retry.\n${(cause as Error).message}`);
     }

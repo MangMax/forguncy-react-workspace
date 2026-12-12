@@ -46,9 +46,9 @@ function git(root: string, args: string[], input?: string, allowed: readonly num
   }
   return { output: result.stdout.trim(), status: result.status };
 }
-export function repositoryIdentity(root: string, remote: string) {
+export function repositoryIdentity(root: string, remote: string, relativeTo = root) {
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(remote)) throw new Error("Invalid Git remote name.");
-  return canonicalRepository(root, git(root, ["remote", "get-url", remote]).output);
+  return canonicalRepository(relativeTo, git(root, ["remote", "get-url", remote]).output);
 }
 function canonicalRepository(root: string, url: string) {
   if (/^[\w+.-]+:\/\//.test(url)) {
@@ -143,13 +143,15 @@ function swap(options: LedgerOptions, ref: string, previous: string, next: strin
   git(options.root, ["push", "--no-follow-tags", "--force-with-lease=" + ref + ":" + previous,
     options.remote, next + ":" + ref]);
 }
-export function verifyPushDestination(options: Pick<LedgerOptions, "root" | "remote">) {
-  const repository = repositoryIdentity(options.root, options.remote);
+export function verifyPushDestination(options: Pick<LedgerOptions, "root" | "remote">, relativeTo = options.root) {
+  const repository = repositoryIdentity(options.root, options.remote, relativeTo);
   const pushUrls = git(options.root, ["remote", "get-url", "--push", "--all", options.remote]).output.split(/\r?\n/);
-  if (pushUrls.length !== 1 || canonicalRepository(options.root, pushUrls[0]) !== repository) {
+  if (pushUrls.length !== 1 || canonicalRepository(relativeTo, pushUrls[0]) !== repository) {
     throw new Error("Deployment requires a single matching Git fetch and push destination.");
   }
-  return repository;
+  // Keep the configured remote for network endpoints (including host:path) and absolute paths.
+  const relativeLocal = !isAbsolute(pushUrls[0]) && !/^[^/\\]+:/.test(pushUrls[0]);
+  return { repository, pushTo: relativeLocal ? repository : options.remote };
 }
 
 export async function withDeploymentLock<T>(options: LedgerOptions, candidateCheckout: string, commit: string, run: (lock: string) => Promise<T>) {

@@ -39,6 +39,16 @@ async function fixture(run: (root: string, remote: string, peer: string) => Prom
 
 const options = { remote: "origin", branch: "main", message: "Deliver mobile Cell" };
 
+it("keeps a relative remote anchored to the author repository during the disposable checkout", () =>
+  fixture(async (root, remote) => {
+    git(root, "remote", "set-url", "origin", "../bare.git");
+    await writeFile(join(root, "cell/App.ts"), "relative delivery");
+    const result = await deliverSource({ ...options, root, files: ["cell/App.ts"] });
+    expect(git(remote, "rev-parse", "main")).toBe(result.commit);
+    expect(git(remote, "show", "main:cell/App.ts")).toBe("relative delivery");
+    expect(git(root, "remote", "get-url", "origin")).toBe("../bare.git");
+  }), 30_000);
+
 it("refuses divergent or multiple push destinations before writing either branch", () =>
   fixture(async (root, remote, peer) => {
     const other = join(peer, "other.git");
