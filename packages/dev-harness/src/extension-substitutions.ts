@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { locatePackage } from "@forguncy-react-workspace/dependency-resolver/local";
 import { isAbsolute, join } from "node:path";
 
-import { extensionMappingForPackage } from "@forguncy-react-workspace/core";
+import { extensionMappingForPackage, packageNameOfSpecifier } from "@forguncy-react-workspace/core";
 import type { ExtensionExternalMapping } from "@forguncy-react-workspace/core";
 import type { LocalDevExtensionChoice } from "@forguncy-react-workspace/runtime";
 
@@ -126,6 +126,13 @@ export async function resolveChoiceTarget(
         };
   }
 
+  // A manifest lookup loses the requested subpath. Never turn it into a root import.
+  if (packageNameOfSpecifier(resolvesTo) !== resolvesTo || /[\\?#]/.test(resolvesTo)) {
+    return {
+      kind: "unavailable",
+      reason: `The npm-package substitute "${resolvesTo}" must name a package root. Use a project-shim to re-export a subpath.`,
+    };
+  }
   const location = await locatePackage(join(projectRoot, "package.json"), resolvesTo);
   if (location.outcome === "failed" && location.reason !== "not-installed") {
     return { kind: "unavailable", reason: `Cannot locate the declared substitute "${resolvesTo}": ${location.reason}.` };
@@ -180,6 +187,7 @@ export async function resolveChoiceTarget(
  * fall back to the built-in one and reintroduce the refusal silently. A caller with no registry
  * passes `[]` — a project that declared no rows — rather than omitting the argument.
  */
+// Callers must await the project's manifest lookups before installing Vite resolution hooks.
 export async function extensionSubstitutions(
   choices: readonly LocalDevExtensionChoice[],
   projectRoot: string,

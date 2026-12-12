@@ -82,7 +82,7 @@ async function projectWithShim(importOnly = false): Promise<{ root: string; shim
       name: "@probe/substitute",
       version: "1.0.0",
       type: "module",
-      ...(importOnly ? { exports: { ".": { import: "./index.js" } } } : { main: "index.js" }),
+      ...(importOnly ? { exports: { ".": { import: "./index.js" }, "./standin": "./standin.js" } } : { main: "index.js" }),
     }),
     "utf8",
   );
@@ -91,6 +91,8 @@ async function projectWithShim(importOnly = false): Promise<{ root: string; shim
     `export const SUBSTITUTE_PACKAGE_MARKER = ${JSON.stringify(substitutePackageMarker)};\nexport const QueryClient = class SubstitutePackageQueryClient {};\n`,
     "utf8",
   );
+
+  writeFileSync(join(root, "node_modules", "@probe", "substitute", "standin.js"), "export const marker = 'standin';");
 
   // And the package the *lock records*, installed at the version it records.
   //
@@ -655,6 +657,19 @@ describe("`real-runtime-only` cannot silently take the npm path", () => {
 });
 
 describe("a declaration that cannot be honoured fails loudly rather than resolving elsewhere", () => {
+  it.each(["@probe/substitute/standin", "@probe/substitute/missing", "@probe/missing"])(
+    "never substitutes a package root for %s", async resolvesTo => {
+      const { root } = await projectWithShim(true);
+      const { body, exportedFrom } = await loadedForSubstitutedImport(root, [{
+        packageName: "@tanstack/react-query", mode: "substitute", kind: "npm-package",
+        resolvesTo, justification: "fixture: a subpath or absent package",
+      }]);
+      expect(exportedFrom).toBeUndefined();
+      expect(body).toContain("throw new Error");
+      expect(body).toContain(resolvesTo);
+    }, 120_000,
+  );
+
   it("refuses a shim that is not there, instead of running the npm copy", async () => {
     const { root } = await projectWithShim();
 
